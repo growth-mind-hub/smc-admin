@@ -164,6 +164,20 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
                   "Personal chauffeur arrival welcome inside terminal hall with name signboard",
               };
             }
+
+            const isNightTravel =
+              addon.code === "NIGHT_TRAVEL" ||
+              (addon.name || "").toLowerCase().includes("23:30") ||
+              (addon.description || "").toLowerCase().includes("night");
+
+            if (isNightTravel) {
+              const currentDesc = addon.description || "Mid night / early morning operational surcharge";
+              return {
+                ...addon,
+                description: currentDesc.replace(/late\s*night/gi, "mid night"),
+              };
+            }
+
             return addon;
           });
 

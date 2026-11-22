@@ -5,6 +5,7 @@ import { useFleet } from "@/context/FleetContext";
 import { VehicleStatus } from "@/types/fleet";
 import { X, AlertCircle } from "lucide-react";
 import NumericInput from "@/Components/Common/NumericInput";
+import PhoneInput from "@/Components/Common/PhoneInput";
 
 export default function EditVehicleModal() {
   const {
@@ -484,11 +485,9 @@ export default function EditVehicleModal() {
                 <div className="justify-start text-color-input-placeholder text-xs font-semibold font-['Manrope'] uppercase leading-4 tracking-wide">
                   Driver Phone
                 </div>
-                <input
-                  type="text"
+                <PhoneInput
                   value={driverPhone}
-                  onChange={(e) => setDriverPhone(e.target.value)}
-                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none"
+                  onChange={setDriverPhone}
                 />
               </div>
             </div>

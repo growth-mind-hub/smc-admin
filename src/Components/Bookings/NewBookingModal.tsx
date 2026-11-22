@@ -21,6 +21,7 @@ import {
 import { WhatsAppIcon } from "@/Shared/Icons";
 import PlacesAutocompleteInput from "@/Components/Common/PlacesAutocompleteInput";
 import NumericInput from "@/Components/Common/NumericInput";
+import PhoneInput from "@/Components/Common/PhoneInput";
 
 const SERVICES_CATALOG = [
   {
@@ -358,9 +359,14 @@ export default function NewBookingModal() {
       },
       vehicle_id: vehicleApiId,
       service_id: currentService.id,
+      booking_date: pickupDate,
+      pickup_time: pickupTime,
       pickup: { address: pickupLocation.trim() },
       drop: { address: dropoffLocation.trim() },
       add_ons: addOnsPayload,
+      paymentType: "stripe",
+      payment_method: "STRIPE",
+      whatsapp_opt_in: true,
       driver_name: driverName.trim() || undefined,
       driver_phone: driverPhone.trim()
         ? driverPhone.trim().startsWith("+")
@@ -368,6 +374,9 @@ export default function NewBookingModal() {
           : `+65${driverPhone.replace(/[^0-9]/g, "")}`
         : undefined,
       hours: currentService.isHourly ? Number(hours) : undefined,
+      pickup_date: pickupDate,
+      pickup_at: `${pickupDate}T${pickupTime}:00`,
+      scheduled_at: `${pickupDate}T${pickupTime}:00`,
     };
 
     try {
@@ -459,6 +468,12 @@ export default function NewBookingModal() {
                 <span className="font-semibold text-slate-900">MANUAL (Admin)</span>
               </div>
               <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Scheduled Pickup:</span>
+                <span className="font-semibold text-amber-700">
+                  {pickupDate} at {pickupTime}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
                 <span className="text-slate-500 font-medium">Total Amount:</span>
                 <span className="font-bold text-slate-900 text-sm">
                   {createdBookingResult.total_amount_minor
@@ -537,20 +552,14 @@ export default function NewBookingModal() {
                     <label className="text-color-input-placeholder text-xs font-semibold uppercase tracking-wide">
                       Phone Number <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="text"
+                    <PhoneInput
                       value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
+                      onChange={(val) => {
+                        setPhone(val);
                         if (submitError) setSubmitError(null);
                       }}
                       onBlur={() => markTouched("phone")}
-                      placeholder="+65 9123 4567"
-                      className={`w-full h-10 px-3 py-2 rounded-lg outline outline-1 outline-offset-[-1px] text-xs text-slate-900 font-normal focus:outline-none transition-all ${
-                        touched.phone && validationErrors.phone
-                          ? "bg-red-50/50 outline-red-400 focus:ring-1 focus:ring-red-400"
-                          : "bg-stone-100 outline-color-border-subtle focus:ring-1 focus:ring-amber-500"
-                      }`}
+                      hasError={Boolean(touched.phone && validationErrors.phone)}
                     />
                     {touched.phone && validationErrors.phone && (
                       <p className="text-red-600 text-[11px] font-medium flex items-center gap-1 mt-0.5 animate-in fade-in">
@@ -938,7 +947,9 @@ export default function NewBookingModal() {
                         (addon.name || "").toLowerCase().includes("driveway");
                       const displayName = isMeetGreet
                         ? "Meet & Greet (Paging Signboard)"
-                        : addon.name;
+                        : addon.name.replace(/late\s*night/gi, "mid night");
+                      const displayDesc = (addon.description || "")
+                        .replace(/late\s*night/gi, "mid night");
 
                       return (
                         <div
@@ -965,7 +976,11 @@ export default function NewBookingModal() {
                               </span>
                               <span className="text-[11px] text-slate-500">
                                 +${addon.price} SGD · {addon.pricing_type}
-                                {isMeetGreet ? " · Inside terminal welcome with name board" : ""}
+                                {isMeetGreet
+                                  ? " · Inside terminal welcome with name board"
+                                  : displayDesc
+                                  ? ` · ${displayDesc}`
+                                  : ""}
                               </span>
                             </div>
                           </div>
@@ -1015,20 +1030,16 @@ export default function NewBookingModal() {
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <input
-                    type="text"
+                  <PhoneInput
                     value={driverPhone}
-                    onChange={(e) => {
-                      setDriverPhone(e.target.value);
+                    onChange={(val) => {
+                      setDriverPhone(val);
                       if (submitError) setSubmitError(null);
                     }}
                     onBlur={() => markTouched("driverPhone")}
-                    placeholder="Driver Phone (e.g. +65 9123 4567)"
-                    className={`w-full h-9 px-3 bg-white rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
-                      touched.driverPhone && validationErrors.driverPhone
-                        ? "border border-red-400 focus:ring-1 focus:ring-red-400"
-                        : "border border-slate-300 focus:ring-1 focus:ring-amber-500"
-                    }`}
+                    placeholder="Driver Phone"
+                    hasError={Boolean(touched.driverPhone && validationErrors.driverPhone)}
+                    size="sm"
                   />
                   {touched.driverPhone && validationErrors.driverPhone && (
                     <p className="text-red-600 text-[11px] font-medium flex items-center gap-1 mt-0.5">

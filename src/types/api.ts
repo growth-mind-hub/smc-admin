@@ -209,6 +209,8 @@ export interface CheckoutRequest {
   customer: CustomerInfo;
   vehicle_id: number;
   service_id: number;
+  booking_date?: string;
+  pickup_time?: string;
   pickup: {
     address: string;
   };
@@ -216,8 +218,11 @@ export interface CheckoutRequest {
     address: string;
   };
   add_ons: AddOnSelection[];
-  payment_method: "STRIPE";
+  payment_method?: "STRIPE" | string;
+  paymentType?: "stripe" | string;
+  whatsapp_opt_in?: boolean;
   hours?: number;
+  [key: string]: any;
 }
 
 export interface CheckoutResponse {
@@ -239,6 +244,8 @@ export interface AdminManualBookingPayload {
   customer: CustomerInfo;
   vehicle_id: number;
   service_id: number;
+  booking_date?: string;
+  pickup_time?: string;
   pickup: {
     address: string;
   };
@@ -246,9 +253,16 @@ export interface AdminManualBookingPayload {
     address: string;
   };
   add_ons: AddOnSelection[];
+  paymentType?: string;
+  payment_method?: string;
+  whatsapp_opt_in?: boolean;
   driver_name?: string;
   driver_phone?: string;
   hours?: number;
+  pickup_date?: string;
+  pickup_at?: string;
+  scheduled_at?: string;
+  [key: string]: any;
 }
 
 export interface AdminManualBookingResult {
@@ -297,6 +311,16 @@ export interface ApiBackendBooking {
   created_at: string;
   updated_at: string;
   paid_at?: string | null;
+  booking_date?: string | null;
+  bookingDate?: string | null;
+  pickup_date?: string | null;
+  pickupDate?: string | null;
+  pickup_time?: string | null;
+  pickupTime?: string | null;
+  pickup_at?: string | null;
+  scheduled_at?: string | null;
+  metadata?: any;
+  [key: string]: any;
 }
 
 export interface BookingsListResponse {

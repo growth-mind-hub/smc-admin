@@ -551,7 +551,7 @@ export default function PricingPage() {
                         (addon.name || "").toLowerCase().includes("driveway");
                       const displayName = isMeetGreet
                         ? "Meet & Greet (Paging Signboard)"
-                        : addon.name;
+                        : addon.name.replace(/late\s*night/gi, "mid night");
 
                       return (
                         <tr key={addon.id} className="hover:bg-stone-50/60 transition-colors">
@@ -560,11 +560,15 @@ export default function PricingPage() {
                           </td>
                           <td className="px-5 py-4 font-semibold text-color-text-primary">
                             <div>{displayName}</div>
-                            {isMeetGreet && (
+                            {isMeetGreet ? (
                               <div className="text-[11px] text-slate-400 font-normal">
                                 Airport arrival paging signboard welcome inside terminal
                               </div>
-                            )}
+                            ) : addon.description ? (
+                              <div className="text-[11px] text-slate-400 font-normal">
+                                {addon.description.replace(/late\s*night/gi, "mid night")}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-5 py-4">
                             <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded text-[11px] font-medium">

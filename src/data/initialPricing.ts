@@ -81,7 +81,7 @@ export const initialAddOns: ApiAddOn[] = [
     id: 1,
     code: "NIGHT_TRAVEL",
     name: "Travelling between 23:30–06:30",
-    description: "Late night / early morning operational surcharge",
+    description: "Mid night / early morning operational surcharge",
     pricing_type: "FIXED",
     price: 10,
     currency: "SGD",

@@ -68,11 +68,39 @@ interface BookingContextType {
 
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
+function getStoredBookingMeta(identifier?: string): { pickupDate?: string; pickupTime?: string; vehicleName?: string } | null {
+  if (typeof window === "undefined" || !identifier) return null;
+  try {
+    const raw = localStorage.getItem("smc_booking_meta_map");
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    return map[identifier] || null;
+  } catch {
+    return null;
+  }
+}
+
+function storeBookingMeta(identifier: string, meta: { pickupDate?: string; pickupTime?: string; vehicleName?: string }) {
+  if (typeof window === "undefined" || !identifier) return;
+  try {
+    const raw = localStorage.getItem("smc_booking_meta_map");
+    const map = raw ? JSON.parse(raw) : {};
+    map[identifier] = { ...(map[identifier] || {}), ...meta };
+    localStorage.setItem("smc_booking_meta_map", JSON.stringify(map));
+  } catch {}
+}
+
 function mapBackendBookingToFrontend(
   b: ApiBackendBooking,
   index: number
 ): Booking {
+  const storedMeta =
+    getStoredBookingMeta(b.booking_number) ||
+    getStoredBookingMeta(b.id) ||
+    getStoredBookingMeta(b.idempotency_key);
+
   const vehicleName =
+    storedMeta?.vehicleName ||
     b.quote_snapshot?.vehicle?.name ||
     (b.vehicle_id ? `Vehicle #${b.vehicle_id}` : "7-Seater Maxi Cab");
 
@@ -111,14 +139,63 @@ function mapBackendBookingToFrontend(
     serviceType = "hourly_charter";
   else if (sName.includes("city")) serviceType = "city_transfer";
 
-  let pDate = new Date().toISOString().split("T")[0];
-  let pTime = "12:00";
-  if (b.created_at) {
-    const d = new Date(b.created_at);
+  // Resolve future scheduled pickup date/time
+  const candidateDate =
+    b.booking_date ||
+    b.bookingDate ||
+    b.pickup_date ||
+    b.pickupDate ||
+    b.scheduled_date ||
+    b.date ||
+    storedMeta?.pickupDate;
+
+  const candidateDateTime =
+    b.pickup_at ||
+    b.pickupAt ||
+    b.scheduled_at ||
+    b.scheduledAt ||
+    b.pickup_datetime ||
+    b.quote_snapshot?.pickup_at ||
+    b.quote_snapshot?.pickup_date ||
+    b.metadata?.pickup_date ||
+    b.metadata?.pickup_at;
+
+  const candidateTime =
+    b.pickup_time ||
+    b.pickupTime ||
+    b.time ||
+    storedMeta?.pickupTime;
+
+  let pDate = "";
+  let pTime = candidateTime ? String(candidateTime).substring(0, 5) : "";
+
+  if (candidateDate) {
+    pDate = String(candidateDate).split("T")[0];
+  } else if (candidateDateTime) {
+    const d = new Date(candidateDateTime);
     if (!isNaN(d.getTime())) {
       pDate = d.toISOString().split("T")[0];
-      pTime = d.toTimeString().substring(0, 5);
+      if (!pTime) {
+        pTime = d.toTimeString().substring(0, 5);
+      }
     }
+  }
+
+  // Fallback to created_at ONLY if no future or scheduled pickup date was ever provided
+  if (!pDate) {
+    if (b.created_at) {
+      const d = new Date(b.created_at);
+      if (!isNaN(d.getTime())) {
+        pDate = d.toISOString().split("T")[0];
+        if (!pTime) pTime = d.toTimeString().substring(0, 5);
+      }
+    } else {
+      pDate = new Date().toISOString().split("T")[0];
+    }
+  }
+
+  if (!pTime) {
+    pTime = "12:00";
   }
 
   const fare = b.total_amount_minor
@@ -376,13 +453,29 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       const res = await createAdminManualBooking(payload, idempotencyKey);
       if (res?.booking) {
         const b = res.booking;
+        const bRef = b.booking_number || b.id;
+        const finalPickupDate = extraMeta?.pickupDate || payload.booking_date || payload.pickup_date;
+        const finalPickupTime = extraMeta?.pickupTime || payload.pickup_time;
+        const finalVehicleName = extraMeta?.vehicleName;
+
+        if (finalPickupDate || finalPickupTime || finalVehicleName) {
+          const metaObj = {
+            pickupDate: finalPickupDate,
+            pickupTime: finalPickupTime,
+            vehicleName: finalVehicleName,
+          };
+          if (bRef) storeBookingMeta(bRef, metaObj);
+          if (b.id) storeBookingMeta(b.id, metaObj);
+          storeBookingMeta(idempotencyKey, metaObj);
+        }
+
         const newBooking = mapBackendBookingToFrontend(
           b as any,
           bookings.length
         );
-        if (extraMeta?.vehicleName) newBooking.vehicleName = extraMeta.vehicleName;
-        if (extraMeta?.pickupDate) newBooking.pickupDate = extraMeta.pickupDate;
-        if (extraMeta?.pickupTime) newBooking.pickupTime = extraMeta.pickupTime;
+        if (finalVehicleName) newBooking.vehicleName = finalVehicleName;
+        if (finalPickupDate) newBooking.pickupDate = finalPickupDate;
+        if (finalPickupTime) newBooking.pickupTime = finalPickupTime;
 
         setBookings((prev) => [newBooking, ...prev]);
         return { success: true, booking: b };
