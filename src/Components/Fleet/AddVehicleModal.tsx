@@ -15,10 +15,18 @@ export default function AddVehicleModal() {
   const [slug, setSlug] = useState("");
   const [isSlugManual, setIsSlugManual] = useState(false);
   const [description, setDescription] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const MAX_IMAGES = 5;
+  const MAX_TOTAL_BYTES = 5 * 1024 * 1024; // 5 MB overall
+
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const totalImageBytes = useMemo(
+    () => selectedFiles.reduce((sum, f) => sum + f.size, 0),
+    [selectedFiles]
+  );
 
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -81,8 +89,8 @@ export default function AddVehicleModal() {
     setSlug("");
     setIsSlugManual(false);
     setDescription("");
-    setSelectedFile(null);
-    setImagePreviewUrl(null);
+    setSelectedFiles([]);
+    setImagePreviewUrls([]);
     setImageError(null);
     setDriverName("");
     setDriverPhone("");
@@ -110,8 +118,8 @@ export default function AddVehicleModal() {
       setSlug("");
       setIsSlugManual(false);
       setDescription("");
-      setSelectedFile(null);
-      setImagePreviewUrl(null);
+      setSelectedFiles([]);
+      setImagePreviewUrls([]);
       setImageError(null);
       setDriverName("");
       setDriverPhone("");
@@ -188,8 +196,8 @@ export default function AddVehicleModal() {
     }
 
     // Vehicle Photo (mandatory)
-    if (!selectedFile && !imagePreviewUrl) {
-      errs.photo = "Vehicle photo is required";
+    if (selectedFiles.length === 0) {
+      errs.photo = "At least one vehicle photo is required";
     }
 
     // Capacity checks
@@ -227,8 +235,7 @@ export default function AddVehicleModal() {
     name,
     slug,
     description,
-    selectedFile,
-    imagePreviewUrl,
+    selectedFiles,
     wordCount,
     paxCapacity,
     luggageCapacity,
@@ -243,21 +250,47 @@ export default function AddVehicleModal() {
   if (!isAddVehicleModalOpen) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const validTypes = ["image/jpeg", "image/png", "image/webp"];
-      if (!validTypes.includes(file.type)) {
-        setImageError("Only PNG, JPG, or WEBP images are supported");
-        return;
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        setImageError("Image size must be under 2MB");
-        return;
-      }
-      setImageError(null);
-      setSelectedFile(file);
-      setImagePreviewUrl(URL.createObjectURL(file));
+    const incoming = Array.from(e.target.files || []);
+    if (e.target) e.target.value = "";
+    if (incoming.length === 0) return;
+
+    const validTypes = ["image/jpeg", "image/png", "image/webp"];
+    const invalidType = incoming.find((f) => !validTypes.includes(f.type));
+    if (invalidType) {
+      setImageError(`"${invalidType.name}" is not supported. Only PNG, JPG, or WEBP images are allowed.`);
+      return;
     }
+
+    if (selectedFiles.length + incoming.length > MAX_IMAGES) {
+      const remaining = MAX_IMAGES - selectedFiles.length;
+      setImageError(
+        remaining > 0
+          ? `Maximum ${MAX_IMAGES} images allowed. You can only add ${remaining} more image(s).`
+          : `Maximum ${MAX_IMAGES} images limit reached. Remove an existing image before adding another.`
+      );
+      return;
+    }
+
+    const incomingBytes = incoming.reduce((sum, f) => sum + f.size, 0);
+    if (totalImageBytes + incomingBytes > MAX_TOTAL_BYTES) {
+      const currentMb = (totalImageBytes / (1024 * 1024)).toFixed(2);
+      const addedMb = (incomingBytes / (1024 * 1024)).toFixed(2);
+      setImageError(
+        `Total storage limit of 5 MB exceeded (${currentMb} MB + ${addedMb} MB). Please select smaller images.`
+      );
+      return;
+    }
+
+    setImageError(null);
+    const newPreviews = incoming.map((f) => URL.createObjectURL(f));
+    setSelectedFiles((prev) => [...prev, ...incoming]);
+    setImagePreviewUrls((prev) => [...prev, ...newPreviews]);
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+    setImagePreviewUrls((prev) => prev.filter((_, i) => i !== index));
+    setImageError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -311,7 +344,7 @@ export default function AddVehicleModal() {
         driverPhone: driverPhone.trim() || "+65 9000 0000",
         status: (isActive ? "active" : "inactive") as VehicleStatus,
         features: ["Luggage Space", "Air Conditioning", "Executive Seating"],
-        imageFile: selectedFile,
+        imageFiles: selectedFiles,
       } as any);
 
       handleClose();
@@ -541,41 +574,73 @@ export default function AddVehicleModal() {
 
               {/* Vehicle Photo Selection */}
               <div className="self-stretch flex flex-col justify-start items-start gap-2 pt-1">
-                <label className="text-color-input-placeholder text-xs font-semibold uppercase tracking-wide">
-                  Vehicle Photo <span className="text-red-500">*</span>
-                </label>
+                <div className="self-stretch flex items-center justify-between">
+                  <label className="text-color-input-placeholder text-xs font-semibold uppercase tracking-wide">
+                    Vehicle Photos <span className="text-red-500">*</span>
+                  </label>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      selectedFiles.length >= MAX_IMAGES || totalImageBytes >= MAX_TOTAL_BYTES
+                        ? "text-amber-600"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    {selectedFiles.length} / {MAX_IMAGES} images · {(totalImageBytes / (1024 * 1024)).toFixed(2)} / 5.00 MB
+                  </span>
+                </div>
 
-                <div className={`self-stretch h-32 bg-slate-900 rounded-xl overflow-hidden relative border flex items-center justify-center transition-all ${
-                  touched.photo && validationErrors.photo
-                    ? "border-red-400 ring-1 ring-red-400"
-                    : "border-slate-200"
-                }`}>
-                  {imagePreviewUrl ? (
-                    <img
-                      src={imagePreviewUrl}
-                      alt="Vehicle Preview"
-                      className="w-full h-full object-cover"
-                    />
+                <div
+                  className={`self-stretch min-h-32 bg-slate-900 rounded-xl overflow-hidden relative border flex items-center justify-center p-2 transition-all ${
+                    touched.photo && validationErrors.photo
+                      ? "border-red-400 ring-1 ring-red-400"
+                      : "border-slate-200"
+                  }`}
+                >
+                  {imagePreviewUrls.length > 0 ? (
+                    <div className="w-full grid grid-cols-3 gap-2">
+                      {imagePreviewUrls.map((url, idx) => (
+                        <div
+                          key={`${url}-${idx}`}
+                          className="relative h-24 rounded-lg overflow-hidden border border-white/15 bg-slate-800 group"
+                        >
+                          <img
+                            src={url}
+                            alt={`Vehicle Preview ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          {idx === 0 && (
+                            <span className="absolute top-1 left-1 bg-amber-500 text-slate-950 font-bold text-[9px] px-1.5 py-0.5 rounded shadow">
+                              Cover
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(idx)}
+                            title="Remove photo"
+                            className="absolute top-1 right-1 size-5 rounded-full bg-slate-950/80 text-white hover:bg-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X className="size-3" />
+                          </button>
+                          <div className="absolute bottom-1 left-1 right-1 bg-slate-950/75 text-white text-[9px] px-1.5 py-0.5 rounded truncate">
+                            {(selectedFiles[idx]?.size / (1024 * 1024)).toFixed(2)} MB
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 p-3 text-center">
                       <svg className="size-7 text-amber-400/80 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
-                      <span className="text-xs font-medium text-slate-300">Choose vehicle photo</span>
-                      <span className="text-[10px] text-slate-500">PNG, JPG, WEBP up to 2MB</span>
-                    </div>
-                  )}
-
-                  {selectedFile && (
-                    <div className="absolute bottom-2 left-2 bg-amber-500 text-slate-950 font-bold text-[10px] px-2 py-0.5 rounded shadow">
-                      {selectedFile.name}
+                      <span className="text-xs font-medium text-slate-300">Choose up to 5 vehicle photos</span>
+                      <span className="text-[10px] text-slate-500">PNG, JPG, WEBP · 5 MB total limit across all photos</span>
                     </div>
                   )}
                 </div>
 
                 {imageError && (
                   <p className="text-rose-600 text-[11px] font-medium flex items-center gap-1">
-                    <AlertCircle className="size-3" />
+                    <AlertCircle className="size-3 flex-shrink-0" />
                     <span>{imageError}</span>
                   </p>
                 )}
@@ -590,6 +655,7 @@ export default function AddVehicleModal() {
                 <div className="self-stretch flex items-center gap-2">
                   <input
                     type="file"
+                    multiple
                     ref={fileInputRef}
                     onChange={(e) => {
                       handleFileChange(e);
@@ -601,24 +667,31 @@ export default function AddVehicleModal() {
 
                   <button
                     type="button"
+                    disabled={selectedFiles.length >= MAX_IMAGES || totalImageBytes >= MAX_TOTAL_BYTES}
                     onClick={() => {
                       markTouched("photo");
                       fileInputRef.current?.click();
                     }}
-                    className="flex-1 h-9 px-3 bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 h-9 px-3 bg-stone-100 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                     </svg>
-                    {selectedFile ? "Change Selection" : "Select Photo File"}
+                    {selectedFiles.length >= MAX_IMAGES
+                      ? "Max 5 Images Reached"
+                      : totalImageBytes >= MAX_TOTAL_BYTES
+                      ? "5 MB Limit Reached"
+                      : selectedFiles.length > 0
+                      ? `Add More Photos (${MAX_IMAGES - selectedFiles.length} left)`
+                      : "Select Photo Files"}
                   </button>
 
-                  {selectedFile && (
+                  {selectedFiles.length > 0 && (
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedFile(null);
-                        setImagePreviewUrl(null);
+                        setSelectedFiles([]);
+                        setImagePreviewUrls([]);
                         setImageError(null);
                       }}
                       className="h-9 px-3 bg-stone-100 hover:bg-stone-200 text-slate-600 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center cursor-pointer"

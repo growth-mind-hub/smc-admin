@@ -8,6 +8,7 @@ import {
   getVehicleById,
   createVehicle as apiCreateVehicle,
   updateVehicle as apiUpdateVehicle,
+  deleteVehicle as apiDeleteVehicle,
   setVehicleServiceRate,
   uploadVehicleImage as apiUploadVehicleImage,
   deleteVehicleImage as apiDeleteVehicleImage,
@@ -32,9 +33,10 @@ interface FleetContextType {
   addVehicle: (data: Partial<Vehicle>) => Promise<void>;
   updateVehicle: (id: string, updates: Partial<Vehicle>) => Promise<void>;
   uploadVehicleImage: (id: string | number, file: File | Blob) => Promise<{ success: boolean; imageUrl?: string }>;
+  uploadVehicleImages: (id: string | number, files: (File | Blob)[]) => Promise<{ success: boolean; images: string[] }>;
   deleteVehicleImage: (id: string | number) => Promise<{ success: boolean }>;
   toggleVehicleStatus: (id: string) => Promise<void>;
-  deleteVehicle: (id: string) => void;
+  deleteVehicle: (id: string) => Promise<{ success: boolean; error?: string }>;
   activeVehiclesCount: number;
   totalVehiclesCount: number;
 }
@@ -85,12 +87,37 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     60;
 
   let savedSlugs: Record<string, string> = {};
+  let savedFleetNumbers: Record<string, string> = {};
+  let savedImages: Record<string, string[]> = {};
   try {
     if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("smc_fleet_slugs");
-      if (stored) savedSlugs = JSON.parse(stored);
+      const storedSlugs = localStorage.getItem("smc_fleet_slugs");
+      if (storedSlugs) savedSlugs = JSON.parse(storedSlugs);
+      const storedFleetNums = localStorage.getItem("smc_fleet_numbers");
+      if (storedFleetNums) savedFleetNumbers = JSON.parse(storedFleetNums);
+      const storedImgs = localStorage.getItem("smc_fleet_images");
+      if (storedImgs) savedImages = JSON.parse(storedImgs);
     }
   } catch {}
+
+  const normalizeImgUrl = (url: string) =>
+    url.startsWith("http")
+      ? url
+      : `${API_CONFIG.BASE_URL}${url.startsWith("/") ? "" : "/"}${url}`;
+
+  const rawApiImages: string[] = [];
+  if (Array.isArray(v.images)) rawApiImages.push(...v.images);
+  if (Array.isArray(v.imageUrls)) rawApiImages.push(...v.imageUrls);
+  if (v.imageUrl) rawApiImages.push(v.imageUrl);
+
+  const normalizedApiImages = rawApiImages
+    .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+    .map(normalizeImgUrl);
+
+  const cachedImgs = (savedImages[String(v.id)] || []).map(normalizeImgUrl);
+  const resolvedImages = Array.from(
+    new Set([...normalizedApiImages, ...cachedImgs])
+  ).slice(0, 5);
 
   const slug =
     v.slug ||
@@ -98,16 +125,22 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     savedSlugs[`api_${v.id}`] ||
     slugify(v.name);
 
+  const fleetNumber =
+    v.fleetNumber ||
+    savedFleetNumbers[String(v.id)] ||
+    savedFleetNumbers[`api_${v.id}`] ||
+    `SMC-${String(index + 1).padStart(3, "0")}`;
+
   return {
     id: String(v.id),
     apiId: v.id,
-    fleetNumber: `SMC-${String(index + 1).padStart(3, "0")}`,
+    fleetNumber,
     name: v.name,
     slug,
     model: v.description || v.vehicleType || "Maxi Cab",
     description: v.description || "",
     category: inferCategory(v.name, v.passengerCapacity),
-    plateNumber: driver.plate,
+    plateNumber: fleetNumber || driver.plate,
     paxCapacity: v.passengerCapacity || 6,
     luggageCapacity: v.luggageCapacity || 4,
     baseRate,
@@ -118,11 +151,8 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     driverName: driver.name,
     driverPhone: driver.phone,
     features: ["Air Conditioning", "Executive Seating", "Luggage Space"],
-    imageUrl: v.imageUrl
-      ? v.imageUrl.startsWith("http")
-        ? v.imageUrl
-        : `${API_CONFIG.BASE_URL}${v.imageUrl.startsWith("/") ? "" : "/"}${v.imageUrl}`
-      : undefined,
+    imageUrl: resolvedImages[0],
+    images: resolvedImages,
     imagePath: "/assets/2edae.png",
     lastServiceDate: "2026-10-01",
     prices: v.prices,
@@ -155,17 +185,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         [];
 
       if (rawList && rawList.length > 0) {
-        let deletedIds: string[] = [];
-        try {
-          if (typeof window !== "undefined") {
-            const storedDel = localStorage.getItem("smc_deleted_vehicle_ids");
-            if (storedDel) deletedIds = JSON.parse(storedDel);
-          }
-        } catch {}
-
-        const activeMapped = rawList
-          .filter((item) => !deletedIds.includes(String(item.id)))
-          .map((item, idx) => mapApiToVehicle(item, idx));
+        const activeMapped = rawList.map((item, idx) => mapApiToVehicle(item, idx));
 
         // Inactive vehicles disappear from public /api/v1/vehicles lists
         // Retrieve any tracked inactive vehicle IDs to fetch via /api/v1/vehicles/:id
@@ -179,7 +199,6 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
 
         const inactiveVehicles: Vehicle[] = [];
         for (const inactId of inactiveIds) {
-          if (deletedIds.includes(String(inactId))) continue;
           if (!activeMapped.some((v) => v.apiId === inactId)) {
             try {
               const single = await getVehicleById(inactId);
@@ -234,12 +253,14 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
       const hourly = data.hourlyRate || 60;
       const arrivalRate = data.arrivalDriveway || data.meetAndGreet || baseFare + 10;
       const targetSlug = data.slug?.trim() || slugify(data.name || "vehicle");
+      const targetFleetNumber = data.fleetNumber?.trim() || `SMC-00${vehicles.length + 1}`;
 
       // Try creating via API
       try {
         const created = await apiCreateVehicle({
           name: data.name || "New Vehicle",
           slug: targetSlug,
+          fleetNumber: targetFleetNumber,
           description: data.description !== undefined ? data.description : (data.model || "Executive MPV"),
           passengerCapacity: data.paxCapacity || 6,
           luggageCapacity: data.luggageCapacity || 4,
@@ -257,18 +278,45 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         if (created?.vehicle) {
           try {
             if (typeof window !== "undefined") {
-              const stored = localStorage.getItem("smc_fleet_slugs");
-              const map = stored ? JSON.parse(stored) : {};
-              map[String(created.vehicle.id)] = targetSlug;
-              localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
+              const storedSlugs = localStorage.getItem("smc_fleet_slugs");
+              const slugMap = storedSlugs ? JSON.parse(storedSlugs) : {};
+              slugMap[String(created.vehicle.id)] = targetSlug;
+              localStorage.setItem("smc_fleet_slugs", JSON.stringify(slugMap));
+
+              const storedFleetNums = localStorage.getItem("smc_fleet_numbers");
+              const fleetNumMap = storedFleetNums ? JSON.parse(storedFleetNums) : {};
+              fleetNumMap[String(created.vehicle.id)] = targetFleetNumber;
+              localStorage.setItem("smc_fleet_numbers", JSON.stringify(fleetNumMap));
             }
           } catch {}
 
-          if ((data as any).imageFile) {
-            try {
-              await apiUploadVehicleImage(created.vehicle.id, (data as any).imageFile);
-            } catch (imgErr) {
-              console.warn("Failed to upload image for created vehicle:", imgErr);
+          const filesToUpload: (File | Blob)[] = Array.isArray((data as any).imageFiles)
+            ? (data as any).imageFiles
+            : (data as any).imageFile
+            ? [(data as any).imageFile]
+            : [];
+
+          if (filesToUpload.length > 0) {
+            const uploadedUrls: string[] = [];
+            for (const file of filesToUpload.slice(0, 5)) {
+              try {
+                const imgRes = await apiUploadVehicleImage(created.vehicle.id, file);
+                const u = imgRes?.imageUrl || imgRes?.image_url;
+                if (u) uploadedUrls.push(u);
+                if (Array.isArray(imgRes?.vehicle?.images)) {
+                  uploadedUrls.push(...imgRes.vehicle.images);
+                }
+              } catch (imgErr) {
+                console.warn("Failed to upload image for created vehicle:", imgErr);
+              }
+            }
+            if (uploadedUrls.length > 0 && typeof window !== "undefined") {
+              try {
+                const storedImgs = localStorage.getItem("smc_fleet_images");
+                const imgMap = storedImgs ? JSON.parse(storedImgs) : {};
+                imgMap[String(created.vehicle.id)] = Array.from(new Set(uploadedUrls)).slice(0, 5);
+                localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
+              } catch {}
             }
           }
           await refreshVehicles();
@@ -309,14 +357,23 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     const target = vehicles.find((v) => v.id === id);
     const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
 
-    if (updates.slug) {
+    if (updates.slug || updates.fleetNumber) {
       try {
         if (typeof window !== "undefined") {
-          const stored = localStorage.getItem("smc_fleet_slugs");
-          const map = stored ? JSON.parse(stored) : {};
-          if (numId) map[String(numId)] = updates.slug;
-          map[id] = updates.slug;
-          localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
+          if (updates.slug) {
+            const stored = localStorage.getItem("smc_fleet_slugs");
+            const map = stored ? JSON.parse(stored) : {};
+            if (numId) map[String(numId)] = updates.slug;
+            map[id] = updates.slug;
+            localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
+          }
+          if (updates.fleetNumber) {
+            const storedNums = localStorage.getItem("smc_fleet_numbers");
+            const numMap = storedNums ? JSON.parse(storedNums) : {};
+            if (numId) numMap[String(numId)] = updates.fleetNumber;
+            numMap[id] = updates.fleetNumber;
+            localStorage.setItem("smc_fleet_numbers", JSON.stringify(numMap));
+          }
         }
       } catch {}
     }
@@ -327,6 +384,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         await apiUpdateVehicle(numId, {
           name: updates.name,
           slug: updates.slug,
+          fleetNumber: updates.fleetNumber,
           description: updates.description !== undefined ? updates.description : updates.model,
           passengerCapacity: updates.paxCapacity,
           luggageCapacity: updates.luggageCapacity,
@@ -432,8 +490,47 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     if (!numId) throw new Error("Invalid vehicle ID for image upload");
 
     const res = await apiUploadVehicleImage(numId, file);
+    const url = res.imageUrl || res.image_url;
+    if (url && typeof window !== "undefined") {
+      try {
+        const storedImgs = localStorage.getItem("smc_fleet_images");
+        const imgMap = storedImgs ? JSON.parse(storedImgs) : {};
+        const existing: string[] = imgMap[String(numId)] || [];
+        imgMap[String(numId)] = Array.from(new Set([...existing, url])).slice(0, 5);
+        localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
+      } catch {}
+    }
     await refreshVehicles();
-    return { success: true, imageUrl: res.imageUrl || res.image_url };
+    return { success: true, imageUrl: url };
+  };
+
+  const uploadVehicleImages = async (id: string | number, files: (File | Blob)[]) => {
+    const target = vehicles.find((v) => v.id === String(id));
+    const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
+    if (!numId) throw new Error("Invalid vehicle ID for image upload");
+
+    const uploadedUrls: string[] = [];
+    for (const file of files.slice(0, 5)) {
+      const res = await apiUploadVehicleImage(numId, file);
+      const url = res.imageUrl || res.image_url;
+      if (url) uploadedUrls.push(url);
+      if (Array.isArray(res?.vehicle?.images)) {
+        uploadedUrls.push(...res.vehicle.images);
+      }
+    }
+
+    if (uploadedUrls.length > 0 && typeof window !== "undefined") {
+      try {
+        const storedImgs = localStorage.getItem("smc_fleet_images");
+        const imgMap = storedImgs ? JSON.parse(storedImgs) : {};
+        const existing: string[] = imgMap[String(numId)] || [];
+        imgMap[String(numId)] = Array.from(new Set([...existing, ...uploadedUrls])).slice(0, 5);
+        localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
+      } catch {}
+    }
+
+    await refreshVehicles();
+    return { success: true, images: Array.from(new Set(uploadedUrls)) };
   };
 
   const deleteVehicleImage = async (id: string | number) => {
@@ -442,24 +539,63 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     if (!numId) throw new Error("Invalid vehicle ID for image deletion");
 
     await apiDeleteVehicleImage(numId);
+    if (typeof window !== "undefined") {
+      try {
+        const storedImgs = localStorage.getItem("smc_fleet_images");
+        if (storedImgs) {
+          const imgMap = JSON.parse(storedImgs);
+          delete imgMap[String(numId)];
+          localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
+        }
+      } catch {}
+    }
     await refreshVehicles();
     return { success: true };
   };
 
-  const deleteVehicle = (id: string) => {
+  const deleteVehicle = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const target = vehicles.find((v) => v.id === id || String(v.apiId) === id);
+    const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
+
+    if (numId) {
+      try {
+        await apiDeleteVehicle(numId);
+      } catch (err: any) {
+        const msg =
+          err?.details?.error?.message ||
+          err?.message ||
+          "Failed to delete vehicle from backend.";
+        console.error("API delete vehicle failed:", err);
+        return { success: false, error: msg };
+      }
+    }
+
     if (typeof window !== "undefined") {
       try {
-        const stored = localStorage.getItem("smc_deleted_vehicle_ids");
-        const ids: string[] = stored ? JSON.parse(stored) : [];
-        if (!ids.includes(id)) ids.push(id);
-        const target = vehicles.find((v) => v.id === id);
-        if (target?.apiId && !ids.includes(String(target.apiId))) {
-          ids.push(String(target.apiId));
+        const cleanId = String(numId || id);
+        for (const key of ["smc_fleet_slugs", "smc_fleet_numbers", "smc_fleet_images"]) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            delete obj[cleanId];
+            delete obj[id];
+            localStorage.setItem(key, JSON.stringify(obj));
+          }
         }
-        localStorage.setItem("smc_deleted_vehicle_ids", JSON.stringify(ids));
+        const rawInactive = localStorage.getItem("smc_inactive_vehicle_ids");
+        if (rawInactive && numId) {
+          const arr: number[] = JSON.parse(rawInactive);
+          localStorage.setItem(
+            "smc_inactive_vehicle_ids",
+            JSON.stringify(arr.filter((i) => i !== numId))
+          );
+        }
       } catch {}
     }
+
+    invalidateApiCache("vehicles");
     setVehicles((prev) => prev.filter((v) => v.id !== id && String(v.apiId) !== id));
+    return { success: true };
   };
 
   const activeVehiclesCount = useMemo(() => {
@@ -483,6 +619,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         addVehicle,
         updateVehicle,
         uploadVehicleImage,
+        uploadVehicleImages,
         deleteVehicleImage,
         toggleVehicleStatus,
         deleteVehicle,

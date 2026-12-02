@@ -42,6 +42,7 @@ export const API_CONFIG = {
     ADMIN_UPDATE_VEHICLE_TYPE: (id: number | string) => `/api/vehicle-types/${id}`,
     ADMIN_CREATE_VEHICLE: "/api/vehicles",
     ADMIN_UPDATE_VEHICLE: (id: number | string) => `/api/vehicles/${id}`,
+    ADMIN_DELETE_VEHICLE: (id: number | string) => `/api/v1/vehicles/${id}`,
     ADMIN_SET_PRICE: (vehicleId: number | string, serviceCode: string) =>
       `/api/vehicles/${vehicleId}/prices/${serviceCode}`,
 

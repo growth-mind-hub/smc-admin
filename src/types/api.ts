@@ -34,6 +34,7 @@ export interface ApiVehicle {
   id: number;
   name: string;
   slug?: string | null;
+  fleetNumber?: string | null;
   description?: string | null;
   passengerCapacity: number | null;
   luggageCapacity: number | null;
@@ -41,6 +42,8 @@ export interface ApiVehicle {
   vehicleTypeId?: number | null;
   vehicleType?: string | null;
   imageUrl?: string | null;
+  images?: string[] | null;
+  imageUrls?: string[] | null;
   status: "active" | "inactive";
   isActive?: boolean;
   createdAt?: string;
@@ -377,6 +380,7 @@ export interface VehicleImageResponse {
 export interface AdminCreateVehiclePayload {
   name: string;
   slug?: string;
+  fleetNumber?: string;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;
@@ -396,6 +400,7 @@ export interface AdminCreateVehiclePayload {
 export interface AdminUpdateVehiclePayload {
   name?: string;
   slug?: string;
+  fleetNumber?: string;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;

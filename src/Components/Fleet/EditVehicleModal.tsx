@@ -14,9 +14,12 @@ export default function EditVehicleModal() {
     closeEditVehicleModal,
     updateVehicle,
     deleteVehicle,
-    uploadVehicleImage,
+    uploadVehicleImages,
     deleteVehicleImage,
   } = useFleet();
+
+  const MAX_IMAGES = 5;
+  const MAX_TOTAL_BYTES = 5 * 1024 * 1024; // 5 MB overall
 
   const [fleetNumber, setFleetNumber] = useState("");
   const [name, setName] = useState("");
@@ -25,13 +28,19 @@ export default function EditVehicleModal() {
   const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
   const [imagePath, setImagePath] = useState("/assets/2edae.png");
-  const [currentImageUrl, setCurrentImageUrl] = useState<string | undefined>(undefined);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [existingImages, setExistingImages] = useState<string[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isDeletingImage, setIsDeletingImage] = useState(false);
   const [imageMessage, setImageMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const totalSelectedBytes = useMemo(
+    () => selectedFiles.reduce((sum, f) => sum + f.size, 0),
+    [selectedFiles]
+  );
+  const totalImagesCount = existingImages.length + selectedFiles.length;
 
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -53,9 +62,15 @@ export default function EditVehicleModal() {
       setModel(editingVehicle.model);
       setDescription(editingVehicle.description || "");
       setImagePath(editingVehicle.imagePath || "/assets/2edae.png");
-      setCurrentImageUrl(editingVehicle.imageUrl);
-      setSelectedFile(null);
-      setImagePreviewUrl(null);
+      const initImgs =
+        editingVehicle.images && editingVehicle.images.length > 0
+          ? editingVehicle.images
+          : editingVehicle.imageUrl
+          ? [editingVehicle.imageUrl]
+          : [];
+      setExistingImages(initImgs);
+      setSelectedFiles([]);
+      setImagePreviewUrls([]);
       setImageMessage(null);
       setDriverName(editingVehicle.driverName);
       setDriverPhone(editingVehicle.driverPhone);
@@ -136,30 +151,71 @@ export default function EditVehicleModal() {
   if (!isEditVehicleModalOpen || !editingVehicle) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        setImageMessage({ type: "error", text: "Image size must be under 2MB" });
-        return;
-      }
-      setSelectedFile(file);
-      setImagePreviewUrl(URL.createObjectURL(file));
-      setImageMessage(null);
+    const incoming = Array.from(e.target.files || []);
+    if (e.target) e.target.value = "";
+    if (incoming.length === 0) return;
+
+    const validTypes = ["image/jpeg", "image/png", "image/webp"];
+    const invalidType = incoming.find((f) => !validTypes.includes(f.type));
+    if (invalidType) {
+      setImageMessage({
+        type: "error",
+        text: `"${invalidType.name}" is not supported. Only PNG, JPG, or WEBP images are allowed.`,
+      });
+      return;
     }
+
+    if (totalImagesCount + incoming.length > MAX_IMAGES) {
+      const remaining = MAX_IMAGES - totalImagesCount;
+      setImageMessage({
+        type: "error",
+        text:
+          remaining > 0
+            ? `Maximum ${MAX_IMAGES} images allowed per vehicle. You can only add ${remaining} more.`
+            : `Maximum ${MAX_IMAGES} images limit reached. Delete existing photos before adding new ones.`,
+      });
+      return;
+    }
+
+    const incomingBytes = incoming.reduce((sum, f) => sum + f.size, 0);
+    if (totalSelectedBytes + incomingBytes > MAX_TOTAL_BYTES) {
+      const currentMb = (totalSelectedBytes / (1024 * 1024)).toFixed(2);
+      const addedMb = (incomingBytes / (1024 * 1024)).toFixed(2);
+      setImageMessage({
+        type: "error",
+        text: `Total storage limit of 5 MB exceeded (${currentMb} MB + ${addedMb} MB). Please select smaller images.`,
+      });
+      return;
+    }
+
+    setSelectedFiles((prev) => [...prev, ...incoming]);
+    setImagePreviewUrls((prev) => [...prev, ...incoming.map((f) => URL.createObjectURL(f))]);
+    setImageMessage(null);
+  };
+
+  const handleRemoveSelectedImage = (index: number) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+    setImagePreviewUrls((prev) => prev.filter((_, i) => i !== index));
+    setImageMessage(null);
   };
 
   const handleUploadImageNow = async () => {
-    if (!selectedFile || !editingVehicle) return;
+    if (selectedFiles.length === 0 || !editingVehicle) return;
     try {
       setIsUploadingImage(true);
       setImageMessage(null);
-      const res = await uploadVehicleImage(editingVehicle.id, selectedFile);
-      setImageMessage({ type: "success", text: "Photo uploaded successfully!" });
-      if (res.imageUrl) setCurrentImageUrl(res.imageUrl);
-      setSelectedFile(null);
-      setImagePreviewUrl(null);
+      const res = await uploadVehicleImages(editingVehicle.id, selectedFiles);
+      setImageMessage({
+        type: "success",
+        text: `${selectedFiles.length} photo(s) uploaded successfully!`,
+      });
+      if (res.images && res.images.length > 0) {
+        setExistingImages((prev) => Array.from(new Set([...prev, ...res.images])).slice(0, MAX_IMAGES));
+      }
+      setSelectedFiles([]);
+      setImagePreviewUrls([]);
     } catch (err: any) {
-      setImageMessage({ type: "error", text: err?.message || "Failed to upload photo" });
+      setImageMessage({ type: "error", text: err?.message || "Failed to upload photos" });
     } finally {
       setIsUploadingImage(false);
     }
@@ -167,17 +223,17 @@ export default function EditVehicleModal() {
 
   const handleDeleteImageNow = async () => {
     if (!editingVehicle) return;
-    if (!window.confirm("Are you sure you want to delete this vehicle photo?")) return;
+    if (!window.confirm("Are you sure you want to delete all uploaded photos for this vehicle?")) return;
     try {
       setIsDeletingImage(true);
       setImageMessage(null);
       await deleteVehicleImage(editingVehicle.id);
-      setImageMessage({ type: "success", text: "Photo deleted successfully" });
-      setCurrentImageUrl(undefined);
-      setSelectedFile(null);
-      setImagePreviewUrl(null);
+      setImageMessage({ type: "success", text: "Photos deleted successfully" });
+      setExistingImages([]);
+      setSelectedFiles([]);
+      setImagePreviewUrls([]);
     } catch (err: any) {
-      setImageMessage({ type: "error", text: err?.message || "Failed to delete photo" });
+      setImageMessage({ type: "error", text: err?.message || "Failed to delete photos" });
     } finally {
       setIsDeletingImage(false);
     }
@@ -208,8 +264,8 @@ export default function EditVehicleModal() {
       setSubmitError("Vehicle description cannot exceed 300 words.");
       return;
     }
-    if (!selectedFile && !currentImageUrl && !editingVehicle.imageUrl) {
-      setSubmitError("Vehicle photo is required.");
+    if (selectedFiles.length === 0 && existingImages.length === 0) {
+      setSubmitError("At least one vehicle photo is required.");
       return;
     }
     if (paxCapacity < 1 || paxCapacity > 100) {
@@ -232,9 +288,9 @@ export default function EditVehicleModal() {
     try {
       setIsSubmitting(true);
       // Auto-upload selected file if user didn't hit Upload Now separately
-      if (selectedFile) {
+      if (selectedFiles.length > 0) {
         try {
-          await uploadVehicleImage(editingVehicle.id, selectedFile);
+          await uploadVehicleImages(editingVehicle.id, selectedFiles);
         } catch (uploadErr) {
           console.warn("Image upload during save error:", uploadErr);
         }
@@ -452,34 +508,84 @@ export default function EditVehicleModal() {
                   <div className="justify-start text-color-input-placeholder text-xs font-semibold font-['Manrope'] uppercase leading-4 tracking-wide">
                     Vehicle Photo <span className="text-red-500">*</span>
                   </div>
-                  {currentImageUrl && (
+                  {existingImages.length > 0 && (
                     <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      Photo Uploaded
+                      {existingImages.length} Photo{existingImages.length > 1 ? "s" : ""} Uploaded
+                    </span>
+                  )}
+                </div>
+
+                {/* Photo Counter */}
+                <div className="self-stretch flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                  <span>
+                    {totalImagesCount} / {MAX_IMAGES} images
+                  </span>
+                  {selectedFiles.length > 0 && (
+                    <span
+                      className={
+                        totalSelectedBytes >= MAX_TOTAL_BYTES ? "text-amber-600" : ""
+                      }
+                    >
+                      New: {(totalSelectedBytes / (1024 * 1024)).toFixed(2)} / 5.00 MB
                     </span>
                   )}
                 </div>
 
                 {/* Preview Box */}
-                <div className="self-stretch h-36 bg-slate-900 rounded-xl overflow-hidden relative border border-slate-200 flex items-center justify-center">
-                  {imagePreviewUrl || currentImageUrl ? (
-                    <img
-                      src={imagePreviewUrl || currentImageUrl}
-                      alt="Vehicle Preview"
-                      className="w-full h-full object-cover"
-                    />
+                <div className="self-stretch min-h-36 bg-slate-900 rounded-xl overflow-hidden relative border border-slate-200 flex items-center justify-center p-2">
+                  {existingImages.length > 0 || imagePreviewUrls.length > 0 ? (
+                    <div className="w-full grid grid-cols-3 gap-2">
+                      {existingImages.map((url, idx) => (
+                        <div
+                          key={`existing-${idx}`}
+                          className="relative h-24 rounded-lg overflow-hidden border border-white/15 bg-slate-800"
+                        >
+                          <img
+                            src={url}
+                            alt={`Vehicle Photo ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          {idx === 0 && (
+                            <span className="absolute top-1 left-1 bg-emerald-500 text-slate-950 font-bold text-[9px] px-1.5 py-0.5 rounded shadow">
+                              Saved
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {imagePreviewUrls.map((url, idx) => (
+                        <div
+                          key={`pending-${idx}`}
+                          className="relative h-24 rounded-lg overflow-hidden border border-amber-400/60 bg-slate-800"
+                        >
+                          <img
+                            src={url}
+                            alt={`Pending Photo ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute top-1 left-1 bg-amber-500 text-slate-950 font-bold text-[9px] px-1.5 py-0.5 rounded shadow">
+                            New
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSelectedImage(idx)}
+                            title="Remove selected photo"
+                            className="absolute top-1 right-1 size-5 rounded-full bg-slate-950/80 text-white hover:bg-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X className="size-3" />
+                          </button>
+                          <div className="absolute bottom-1 left-1 right-1 bg-slate-950/75 text-white text-[9px] px-1.5 py-0.5 rounded truncate">
+                            {(selectedFiles[idx]?.size / (1024 * 1024)).toFixed(2)} MB
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 p-4 text-center">
                       <svg className="size-8 text-amber-400/80 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
-                      <span className="text-xs font-medium text-slate-300">No photo uploaded</span>
-                      <span className="text-[10px] text-slate-500">PNG, JPG, WEBP up to 2MB</span>
-                    </div>
-                  )}
-
-                  {selectedFile && (
-                    <div className="absolute bottom-2 left-2 bg-amber-500 text-slate-950 font-bold text-[10px] px-2 py-0.5 rounded shadow">
-                      New Photo Selected
+                      <span className="text-xs font-medium text-slate-300">No photos uploaded</span>
+                      <span className="text-[10px] text-slate-500">PNG, JPG, WEBP · up to 5 photos, 5 MB total</span>
                     </div>
                   )}
                 </div>
@@ -488,6 +594,7 @@ export default function EditVehicleModal() {
                 <div className="self-stretch flex items-center gap-2">
                   <input
                     type="file"
+                    multiple
                     ref={fileInputRef}
                     onChange={handleFileChange}
                     accept="image/png, image/jpeg, image/webp"
@@ -496,38 +603,43 @@ export default function EditVehicleModal() {
 
                   <button
                     type="button"
+                    disabled={totalImagesCount >= MAX_IMAGES || totalSelectedBytes >= MAX_TOTAL_BYTES}
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 h-9 px-3 bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 h-9 px-3 bg-stone-100 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                     </svg>
-                    {selectedFile ? "Change Selection" : "Select Photo"}
+                    {totalImagesCount >= MAX_IMAGES
+                      ? "Max 5 Images Reached"
+                      : totalSelectedBytes >= MAX_TOTAL_BYTES
+                      ? "5 MB Limit Reached"
+                      : `Add Photos (${MAX_IMAGES - totalImagesCount} left)`}
                   </button>
 
-                  {selectedFile && (
+                  {selectedFiles.length > 0 && (
                     <button
                       type="button"
                       disabled={isUploadingImage}
                       onClick={handleUploadImageNow}
                       className="h-9 px-3 bg-color-background-brand hover:opacity-90 text-color-text-inverse text-xs font-semibold rounded-lg transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      {isUploadingImage ? "Uploading..." : "Upload Now"}
+                      {isUploadingImage ? "Uploading..." : `Upload Now (${selectedFiles.length})`}
                     </button>
                   )}
 
-                  {currentImageUrl && !selectedFile && (
+                  {existingImages.length > 0 && selectedFiles.length === 0 && (
                     <button
                       type="button"
                       disabled={isDeletingImage}
                       onClick={handleDeleteImageNow}
                       className="h-9 px-3 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      title="Delete current photo"
+                      title="Delete uploaded photos"
                     >
                       <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                       </svg>
-                      {isDeletingImage ? "Deleting..." : "Delete Photo"}
+                      {isDeletingImage ? "Deleting..." : "Delete Photos"}
                     </button>
                   )}
                 </div>
@@ -735,15 +847,23 @@ export default function EditVehicleModal() {
           <div className="self-stretch pt-2 border-t border-color-border-subtle inline-flex justify-start items-center gap-3">
             <button
               type="button"
-              onClick={() => {
+              disabled={isSubmitting}
+              onClick={async () => {
                 if (
                   editingVehicle &&
                   window.confirm(
-                    `Are you sure you want to delete "${editingVehicle.name}"? This vehicle will be removed from your fleet.`
+                    `Are you sure you want to permanently delete "${editingVehicle.name}"?`
                   )
                 ) {
-                  deleteVehicle(editingVehicle.id);
-                  closeEditVehicleModal();
+                  setIsSubmitting(true);
+                  setSubmitError(null);
+                  const res = await deleteVehicle(editingVehicle.id);
+                  setIsSubmitting(false);
+                  if (res.success) {
+                    closeEditVehicleModal();
+                  } else {
+                    setSubmitError(res.error || "Failed to delete vehicle.");
+                  }
                 }
               }}
               title="Delete this vehicle"
