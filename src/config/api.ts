@@ -53,7 +53,6 @@ export const API_CONFIG = {
     // 17-18. Admin Extras & Add-ons
     ADMIN_CREATE_ADDON: "/api/add-ons",
     ADMIN_UPDATE_ADDON: (id: number | string) => `/api/add-ons/${id}`,
-    ADMIN_DELETE_ADDON: (id: number | string) => `/api/v1/add-ons/${id}`,
 
     // Admin Booking Management
     ADMIN_BOOKINGS: "/api/v1/bookings",

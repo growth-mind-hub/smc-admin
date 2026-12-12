@@ -419,6 +419,8 @@ export default function NewBookingModal() {
       },
       vehicle_id: vehicleApiId,
       service_id: currentService.id,
+      booking_date: pickupDate,
+      pickup_time: pickupTime,
       pickup: { address: pickupLocation.trim() },
       drop: { address: dropoffLocation.trim() },
       add_ons: addOnsPayload,

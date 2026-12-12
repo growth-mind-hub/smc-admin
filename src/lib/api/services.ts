@@ -438,18 +438,6 @@ export async function updateAddOn(
   );
 }
 
-/**
- * Delete an add-on item permanently
- * DELETE /api/v1/add-ons/:id
- * Allowed when unused or all linked bookings have operational status COMPLETED.
- */
-export async function deleteAddOn(id: number | string): Promise<void> {
-  return apiRequest<void>(API_CONFIG.ENDPOINTS.ADMIN_DELETE_ADDON(id), {
-    method: "DELETE",
-    requiresAuth: true,
-  });
-}
-
 // ==========================================
 // 19-21. Admin Distance Pricing Rules
 // ==========================================
