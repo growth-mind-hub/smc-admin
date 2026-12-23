@@ -411,7 +411,6 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
       passengerCapacity: updates.paxCapacity,
       luggageCapacity: updates.luggageCapacity,
       status: nextStatus,
-      ...(nextStatus !== undefined ? { isActive: nextStatus === "active" } : {}),
     });
 
     // 2. If rate changed, update service rates

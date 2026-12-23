@@ -314,9 +314,10 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
 
       try {
         setIsLoading(true);
+        const offset = Math.max(0, (activePage - 1) * BOOKINGS_PAGE_SIZE);
         const res = await getAdminBookings({
-          page: activePage,
           limit: BOOKINGS_PAGE_SIZE,
+          offset,
         });
 
         // Handle all possible response shapes: res.bookings, res.data, res.data.bookings, res.data.items, or array directly

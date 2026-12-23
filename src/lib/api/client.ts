@@ -267,6 +267,9 @@ export async function apiRequest<T>(
           } else if (data.error && typeof data.error === "object") {
             errorCode = data.error.code || errorCode;
             errorMessage = data.error.message || errorMessage;
+            if (Array.isArray(data.error.details) && data.error.details.length > 0) {
+              errorMessage = `${errorMessage} (${data.error.details.join(" ")})`;
+            }
           } else {
             errorCode = data.code || errorCode;
             errorMessage = data.message || errorMessage;

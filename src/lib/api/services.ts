@@ -172,12 +172,12 @@ export async function checkoutBooking(
 }
 
 /**
- * List bookings from backend with pagination support
- * GET /api/v1/bookings?page=1&limit=50
+ * List bookings from backend with offset/limit pagination support
+ * GET /api/v1/bookings?limit=50&offset=0
  */
 export async function getAdminBookings(params?: {
-  page?: number;
   limit?: number;
+  offset?: number;
   status?: string;
   search?: string;
 }): Promise<BookingsListResponse> {

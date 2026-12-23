@@ -339,6 +339,7 @@ export interface BookingsPaginationMeta {
   totalCount?: number;
   page?: number;
   limit?: number;
+  offset?: number;
   totalPages?: number;
   total_pages?: number;
   hasNextPage?: boolean;
@@ -356,6 +357,7 @@ export interface BookingsListResponse {
         totalCount?: number;
         page?: number;
         limit?: number;
+        offset?: number;
         totalPages?: number;
         pagination?: BookingsPaginationMeta;
         meta?: BookingsPaginationMeta;
@@ -364,6 +366,7 @@ export interface BookingsListResponse {
   totalCount?: number;
   page?: number;
   limit?: number;
+  offset?: number;
   totalPages?: number;
   total_pages?: number;
   pagination?: BookingsPaginationMeta;
