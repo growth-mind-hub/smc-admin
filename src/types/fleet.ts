@@ -26,6 +26,7 @@ export interface Vehicle {
   driverPhone: string;
   features: string[];
   imageUrl?: string;
+  images?: string[];
   imagePath?: string;
   lastServiceDate?: string;
   prices?: VehiclePrices;

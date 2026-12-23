@@ -133,14 +133,59 @@ function mapBackendBookingToFrontend(
     serviceType = "hourly_charter";
   else if (sName.includes("city")) serviceType = "city_transfer";
 
-  let pDate = new Date().toISOString().split("T")[0];
-  let pTime = "12:00";
-  if (b.created_at) {
-    const d = new Date(b.created_at);
-    if (!isNaN(d.getTime())) {
-      pDate = d.toISOString().split("T")[0];
-      pTime = d.toTimeString().substring(0, 5);
+  // Prefer booking_date / pickup_date / scheduled date over created_at
+  const rawDateCandidate =
+    b.booking_date ||
+    b.bookingDate ||
+    b.pickup_date ||
+    b.pickupDate ||
+    b.scheduled_date ||
+    b.pickup_at ||
+    b.scheduled_at ||
+    b.quote_snapshot?.booking_date ||
+    b.quote_snapshot?.pickup_date;
+
+  const rawTimeCandidate =
+    b.pickup_time ||
+    b.pickupTime ||
+    b.quote_snapshot?.pickup_time;
+
+  let pDate = "";
+  let pTime = rawTimeCandidate ? String(rawTimeCandidate).substring(0, 5) : "";
+
+  if (rawDateCandidate) {
+    const str = String(rawDateCandidate).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      pDate = str.substring(0, 10);
+      if (!pTime && str.includes("T")) {
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) {
+          pTime = parsed.toTimeString().substring(0, 5);
+        }
+      }
+    } else {
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime())) {
+        pDate = parsed.toISOString().split("T")[0];
+        if (!pTime) pTime = parsed.toTimeString().substring(0, 5);
+      }
     }
+  }
+
+  if (!pDate) {
+    if (b.created_at) {
+      const d = new Date(b.created_at);
+      if (!isNaN(d.getTime())) {
+        pDate = d.toISOString().split("T")[0];
+        if (!pTime) pTime = d.toTimeString().substring(0, 5);
+      }
+    } else {
+      pDate = new Date().toISOString().split("T")[0];
+    }
+  }
+
+  if (!pTime) {
+    pTime = "12:00";
   }
 
   const fare = b.total_amount_minor

@@ -44,7 +44,8 @@ export interface ApiVehicle {
   vehicleTypeId?: number | null;
   vehicleType?: string | null;
   imageUrl?: string | null;
-  imageUrls?: string[];
+  images?: string[] | null;
+  imageUrls?: string[] | null;
   status: "active" | "inactive";
   isActive?: boolean;
   createdAt?: string;
@@ -246,6 +247,8 @@ export interface AdminManualBookingPayload {
   customer: CustomerInfo;
   vehicle_id: number;
   service_id: number;
+  booking_date?: string;
+  pickup_time?: string;
   pickup: {
     address: string;
   };
@@ -320,6 +323,15 @@ export interface ApiBackendBooking {
   created_at: string;
   updated_at: string;
   paid_at?: string | null;
+  booking_date?: string | null;
+  bookingDate?: string | null;
+  pickup_date?: string | null;
+  pickupDate?: string | null;
+  scheduled_date?: string | null;
+  pickup_time?: string | null;
+  pickupTime?: string | null;
+  pickup_at?: string | null;
+  scheduled_at?: string | null;
 }
 
 export interface BookingsPaginationMeta {

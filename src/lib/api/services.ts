@@ -355,6 +355,22 @@ export async function setVehicleStatus(
 }
 
 /**
+ * Permanently delete a fleet vehicle
+ * DELETE /api/v1/vehicles/:id
+ */
+export async function deleteVehicle(
+  id: number | string
+): Promise<{ success?: boolean; message?: string } | void> {
+  return apiRequest<{ success?: boolean; message?: string } | void>(
+    API_CONFIG.ENDPOINTS.ADMIN_DELETE_VEHICLE(id),
+    {
+      method: "DELETE",
+      requiresAuth: true,
+    }
+  );
+}
+
+/**
  * 14. Set or replace one service rate for a vehicle
  * PUT /api/vehicles/:vehicleId/prices/:serviceCode
  */
@@ -449,18 +465,6 @@ export async function updateAddOn(
       requiresAuth: true,
     }
   );
-}
-
-/**
- * Delete an add-on item permanently
- * DELETE /api/v1/add-ons/:id
- * Allowed when unused or all linked bookings have operational status COMPLETED.
- */
-export async function deleteAddOn(id: number | string): Promise<void> {
-  return apiRequest<void>(API_CONFIG.ENDPOINTS.ADMIN_DELETE_ADDON(id), {
-    method: "DELETE",
-    requiresAuth: true,
-  });
 }
 
 // ==========================================

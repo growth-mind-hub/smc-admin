@@ -42,6 +42,7 @@ export const API_CONFIG = {
     ADMIN_UPDATE_VEHICLE_TYPE: (id: number | string) => `/api/vehicle-types/${id}`,
     ADMIN_CREATE_VEHICLE: "/api/vehicles",
     ADMIN_UPDATE_VEHICLE: (id: number | string) => `/api/vehicles/${id}`,
+    ADMIN_DELETE_VEHICLE: (id: number | string) => `/api/v1/vehicles/${id}`,
     ADMIN_SET_PRICE: (vehicleId: number | string, serviceCode: string) =>
       `/api/vehicles/${vehicleId}/prices/${serviceCode}`,
 
@@ -52,7 +53,6 @@ export const API_CONFIG = {
     // 17-18. Admin Extras & Add-ons
     ADMIN_CREATE_ADDON: "/api/add-ons",
     ADMIN_UPDATE_ADDON: (id: number | string) => `/api/add-ons/${id}`,
-    ADMIN_DELETE_ADDON: (id: number | string) => `/api/v1/add-ons/${id}`,
 
     // Admin Booking Management
     ADMIN_BOOKINGS: "/api/v1/bookings",

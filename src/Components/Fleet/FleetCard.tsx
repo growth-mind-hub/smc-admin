@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Vehicle } from "@/types/fleet";
 import { useFleet } from "@/context/FleetContext";
-import { Pencil, Trash2, Globe } from "lucide-react";
+import { Pencil, Trash2, Globe, ChevronLeft, ChevronRight } from "lucide-react";
 import { WhatsAppIcon } from "@/Shared/Icons";
 import { slugify } from "@/lib/slug";
 
@@ -13,6 +13,21 @@ interface FleetCardProps {
 
 export default function FleetCard({ vehicle }: FleetCardProps) {
   const { openEditVehicleModal, toggleVehicleStatus, deleteVehicle } = useFleet();
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const images = useMemo(() => {
+    if (vehicle.images && vehicle.images.length > 0) return vehicle.images;
+    return vehicle.imageUrl ? [vehicle.imageUrl] : [];
+  }, [vehicle.images, vehicle.imageUrl]);
+
+  useEffect(() => {
+    if (activeSlide >= images.length) {
+      setActiveSlide(0);
+    }
+  }, [images.length, activeSlide]);
+
+  const currentImage = images[activeSlide];
 
   const driverInitials = vehicle.driverName
     .split(" ")
@@ -35,12 +50,12 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
 
   return (
     <div className="bg-color-background-white rounded-xl outline outline-1 outline-offset-[-1px] outline-color-border-subtle flex flex-col justify-start items-start overflow-hidden font-['Manrope']">
-      {/* Top Banner Image */}
+      {/* Top Banner Image Carousel */}
       <div className="self-stretch h-40 relative bg-slate-900 overflow-hidden flex items-center justify-center group">
-        {vehicle.imageUrl ? (
+        {currentImage ? (
           <img
-            src={vehicle.imageUrl}
-            alt={vehicle.name}
+            src={currentImage}
+            alt={`${vehicle.name} photo ${activeSlide + 1}`}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
             onError={(e) => {
               (e.currentTarget as HTMLElement).style.display = "none";
@@ -53,7 +68,7 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
         {/* Fallback silhouette if no image or error */}
         <div
           className={`img-fallback w-full h-full ${
-            vehicle.imageUrl ? "hidden" : "flex"
+            currentImage ? "hidden" : "flex"
           } flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 p-4 text-center`}
         >
           <div className="size-12 rounded-full bg-slate-800/80 flex items-center justify-center mb-1 text-slate-400">
@@ -75,6 +90,57 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
             No Photo Uploaded
           </span>
         </div>
+
+        {/* Carousel Prev / Next & Indicators */}
+        {images.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveSlide((prev) => (prev - 1 + images.length) % images.length);
+              }}
+              aria-label="Previous photo"
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 size-7 rounded-full bg-slate-950/70 hover:bg-slate-950/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border border-white/15"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveSlide((prev) => (prev + 1) % images.length);
+              }}
+              aria-label="Next photo"
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 size-7 rounded-full bg-slate-950/70 hover:bg-slate-950/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border border-white/15"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-slate-950/55 backdrop-blur-sm px-2 py-1 rounded-full">
+              {images.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveSlide(idx);
+                  }}
+                  aria-label={`View photo ${idx + 1}`}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === activeSlide
+                      ? "w-3.5 bg-amber-400"
+                      : "w-1.5 bg-white/50 hover:bg-white/80"
+                  }`}
+                />
+              ))}
+            </div>
+
+            <div className="absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded bg-slate-950/70 text-white text-[10px] font-semibold border border-white/10 pointer-events-none">
+              {activeSlide + 1} / {images.length}
+            </div>
+          </>
+        )}
 
         {/* Gradient vignette */}
         <div className="w-full h-full left-0 top-0 absolute bg-gradient-to-t from-slate-950/80 via-transparent to-slate-950/40 pointer-events-none" />
@@ -243,13 +309,23 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
 
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm(`Are you sure you want to delete "${vehicle.name}"? This vehicle will be removed from your fleet.`)) {
-                deleteVehicle(vehicle.id);
+            disabled={isDeleting}
+            onClick={async () => {
+              if (
+                window.confirm(
+                  `Are you sure you want to permanently delete "${vehicle.name}"?`
+                )
+              ) {
+                setIsDeleting(true);
+                const res = await deleteVehicle(vehicle.id);
+                setIsDeleting(false);
+                if (!res.success) {
+                  window.alert(res.error || "Failed to delete vehicle.");
+                }
               }
             }}
             title="Delete Vehicle"
-            className="p-2 rounded-lg outline outline-1 outline-offset-[-1px] outline-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 hover:outline-red-300 transition-colors cursor-pointer flex justify-center items-center"
+            className="p-2 rounded-lg outline outline-1 outline-offset-[-1px] outline-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 hover:outline-red-300 transition-colors cursor-pointer flex justify-center items-center disabled:opacity-50"
           >
             <Trash2 className="size-4" />
           </button>
