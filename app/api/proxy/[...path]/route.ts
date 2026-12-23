@@ -44,8 +44,23 @@ async function handleProxy(
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
       try {
         const reqContentType = request.headers.get("content-type") || "";
-        if (
-          reqContentType.includes("multipart/form-data") ||
+        if (reqContentType.includes("multipart/form-data")) {
+          // Parse and re-construct FormData so fetch generates clean boundary & Content-Length headers
+          try {
+            const incomingForm = await request.formData();
+            const outgoingForm = new FormData();
+            for (const [key, value] of incomingForm.entries()) {
+              outgoingForm.append(key, value);
+            }
+            headers.delete("content-type");
+            body = outgoingForm;
+          } catch {
+            const buffer = await request.arrayBuffer();
+            if (buffer.byteLength > 0) {
+              body = new Uint8Array(buffer);
+            }
+          }
+        } else if (
           reqContentType.includes("image/") ||
           reqContentType.includes("application/octet-stream")
         ) {

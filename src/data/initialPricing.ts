@@ -137,6 +137,18 @@ export const initialAddOns: ApiAddOn[] = [
     created_at: "2026-10-01T00:00:00.000Z",
     updated_at: "2026-10-01T00:00:00.000Z",
   },
+  {
+    id: 6,
+    code: "WHEELCHAIR",
+    name: "Wheelchair Assistance",
+    description: "Wheelchair-accessible vehicle boarding and safety restraint assistance",
+    pricing_type: "FIXED",
+    price: 0,
+    currency: "SGD",
+    status: "ACTIVE",
+    created_at: "2026-10-01T00:00:00.000Z",
+    updated_at: "2026-10-01T00:00:00.000Z",
+  },
 ];
 
 export const initialDistanceRules: ApiDistanceRule[] = [

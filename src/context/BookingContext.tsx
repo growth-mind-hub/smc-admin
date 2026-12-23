@@ -18,13 +18,22 @@ import {
   createAdminManualBooking,
   updateAdminBooking,
   deleteBookingApi,
+  bulkBookingsAction,
 } from "@/lib/api/services";
 import { AdminManualBookingPayload, ApiBackendBooking } from "@/types/api";
+
+const BOOKINGS_PAGE_SIZE = 50;
 
 interface BookingContextType {
   bookings: Booking[];
   isLoading: boolean;
-  refreshBookings: () => Promise<void>;
+  page: number;
+  pageSize: number;
+  totalBookings: number | null;
+  totalPages: number;
+  hasNextPage: boolean;
+  setPage: (page: number) => void;
+  refreshBookings: (targetPage?: number) => Promise<void>;
   activeBookingId: string | null;
   activeBooking: Booking | null;
   isNewBookingModalOpen: boolean;
@@ -50,6 +59,18 @@ interface BookingContextType {
     driver: { name: string; phone: string; vehiclePlate: string }
   ) => Promise<void>;
   deleteBooking: (id: string) => Promise<boolean>;
+  selectedBookingIds: string[];
+  toggleBookingSelection: (id: string) => void;
+  selectBookings: (ids: string[]) => void;
+  clearBookingSelection: () => void;
+  isBulkProcessing: boolean;
+  bulkChangeBookingStatus: (
+    ids: string[],
+    status: BookingStatus
+  ) => Promise<{ success: boolean; error?: string }>;
+  bulkDeleteBookings: (
+    ids: string[]
+  ) => Promise<{ success: boolean; error?: string }>;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   statusFilter: string;
@@ -140,6 +161,32 @@ function mapBackendBookingToFrontend(
     channel = "phone";
   else channel = "whatsapp";
 
+  const rawPassengers =
+    b.passengers ??
+    b.passenger_count ??
+    b.persons ??
+    b.pax ??
+    b.quote_snapshot?.passengers ??
+    b.quote_snapshot?.persons ??
+    b.quote_snapshot?.requirements?.persons;
+
+  const rawLuggage =
+    b.luggage ??
+    b.luggage_bags ??
+    b.luggage_count ??
+    b.quote_snapshot?.luggage ??
+    b.quote_snapshot?.luggage_bags ??
+    b.quote_snapshot?.requirements?.luggage;
+
+  const passengersCount =
+    rawPassengers !== undefined && rawPassengers !== null && !isNaN(Number(rawPassengers))
+      ? Number(rawPassengers)
+      : 1;
+  const luggageCount =
+    rawLuggage !== undefined && rawLuggage !== null && !isNaN(Number(rawLuggage))
+      ? Number(rawLuggage)
+      : 0;
+
   return {
     id: b.id,
     refNumber: b.booking_number || `BK${String(Date.now()).slice(-6)}`,
@@ -158,8 +205,9 @@ function mapBackendBookingToFrontend(
     dropoffLocation: b.drop_address || "Singapore",
     pickupDate: pDate,
     pickupTime: pTime,
-    passengers: 2,
-    luggageBags: 2,
+    passengers: passengersCount,
+    luggageBags: luggageCount,
+    luggage: luggageCount,
     meetAndGreet: !!b.quote_snapshot?.add_ons?.some(
       (a: any) =>
         (a.code || "").toUpperCase().includes("MEET") ||
@@ -189,53 +237,131 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [page, setPageState] = useState<number>(1);
+  const [totalBookings, setTotalBookings] = useState<number | null>(null);
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [hasNextPage, setHasNextPage] = useState<boolean>(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
   const [isNewBookingModalOpen, setIsNewBookingModalOpen] = useState(false);
+  const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [isBulkProcessing, setIsBulkProcessing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all");
   const isFetchingRef = useRef(false);
+  const pageRef = useRef(1);
 
-  const refreshBookings = useCallback(async () => {
-    // Avoid running on login page when unauthenticated
-    if (typeof window !== "undefined") {
-      const token = Cookies.get("accessToken");
-      if (!token && pathname === "/login") {
+  const refreshBookings = useCallback(
+    async (targetPage?: number) => {
+      // Avoid running on login page when unauthenticated
+      if (typeof window !== "undefined") {
+        const token = Cookies.get("accessToken");
+        if (!token && pathname === "/login") {
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      const activePage = targetPage ?? pageRef.current;
+
+      if (isFetchingRef.current && targetPage === undefined) return;
+      isFetchingRef.current = true;
+
+      try {
+        setIsLoading(true);
+        const res = await getAdminBookings({
+          page: activePage,
+          limit: BOOKINGS_PAGE_SIZE,
+        });
+
+        // Handle all possible response shapes: res.bookings, res.data, res.data.bookings, res.data.items, or array directly
+        const dataObj =
+          res && res.data && !Array.isArray(res.data) ? res.data : undefined;
+        const rawList: any[] =
+          (res && Array.isArray(res.bookings) && res.bookings) ||
+          (res && Array.isArray(res.data) && res.data) ||
+          (dataObj && Array.isArray(dataObj.bookings) && dataObj.bookings) ||
+          (dataObj && Array.isArray(dataObj.items) && dataObj.items) ||
+          (Array.isArray(res) && res) ||
+          [];
+
+        if (rawList) {
+          const mapped = rawList.map((b, idx) =>
+            mapBackendBookingToFrontend(b, idx)
+          );
+          setBookings(mapped);
+          setSelectedBookingIds([]);
+
+          // Extract pagination metadata cleanly
+          const meta =
+            res?.pagination ||
+            res?.meta ||
+            dataObj?.pagination ||
+            dataObj?.meta;
+
+          const resolvedTotal =
+            meta?.total ??
+            meta?.totalCount ??
+            res?.total ??
+            res?.totalCount ??
+            dataObj?.total ??
+            dataObj?.totalCount ??
+            null;
+
+          const resolvedLimit =
+            meta?.limit ?? res?.limit ?? dataObj?.limit ?? BOOKINGS_PAGE_SIZE;
+
+          const resolvedTotalPages =
+            meta?.totalPages ??
+            meta?.total_pages ??
+            res?.totalPages ??
+            res?.total_pages ??
+            dataObj?.totalPages ??
+            (resolvedTotal !== null
+              ? Math.max(1, Math.ceil(Number(resolvedTotal) / resolvedLimit))
+              : undefined);
+
+          const nextExists =
+            meta?.hasNextPage !== undefined
+              ? Boolean(meta.hasNextPage)
+              : resolvedTotalPages !== undefined
+              ? activePage < resolvedTotalPages
+              : rawList.length >= resolvedLimit;
+
+          setTotalBookings(
+            resolvedTotal !== null ? Number(resolvedTotal) : null
+          );
+          setHasNextPage(nextExists);
+          setTotalPages(
+            resolvedTotalPages !== undefined
+              ? Math.max(1, Number(resolvedTotalPages))
+              : nextExists
+              ? activePage + 1
+              : Math.max(1, activePage)
+          );
+        }
+      } catch (err: any) {
+        console.warn("Could not load bookings from live API:", err?.message);
+        // Keep existing state or remain empty so fake mock bookings are never injected
+        setBookings((prev) => prev);
+      } finally {
         setIsLoading(false);
-        return;
+        isFetchingRef.current = false;
       }
-    }
+    },
+    [pathname]
+  );
 
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-
-    try {
-      setIsLoading(true);
-      const res = await getAdminBookings();
-
-      // Handle all possible response shapes: res.bookings, res.data, res.data.bookings, or array directly
-      const rawList: any[] =
-        (res && Array.isArray(res.bookings) && res.bookings) ||
-        (res && Array.isArray(res.data) && res.data) ||
-        (res && res.data && !Array.isArray(res.data) && Array.isArray(res.data.bookings) && res.data.bookings) ||
-        (Array.isArray(res) && res) ||
-        [];
-
-      if (rawList) {
-        const mapped = rawList.map((b, idx) =>
-          mapBackendBookingToFrontend(b, idx)
-        );
-        setBookings(mapped);
-      }
-    } catch (err: any) {
-      console.warn("Could not load bookings from live API:", err?.message);
-      // Keep existing state or remain empty so fake mock bookings are never injected
-      setBookings((prev) => prev);
-    } finally {
-      setIsLoading(false);
-      isFetchingRef.current = false;
-    }
-  }, [pathname]);
+  const setPage = useCallback(
+    (nextPage: number) => {
+      const safePage = Math.max(1, nextPage);
+      pageRef.current = safePage;
+      setPageState(safePage);
+      setSelectedBookingIds([]);
+      refreshBookings(safePage);
+    },
+    [refreshBookings]
+  );
 
   // Initial load and route change trigger
   useEffect(() => {
@@ -391,6 +517,11 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         if (extraMeta?.fleetNumber) newBooking.fleetNumber = extraMeta.fleetNumber;
         if (extraMeta?.pickupDate) newBooking.pickupDate = extraMeta.pickupDate;
         if (extraMeta?.pickupTime) newBooking.pickupTime = extraMeta.pickupTime;
+        if (payload.passengers !== undefined) newBooking.passengers = payload.passengers;
+        if (payload.luggage !== undefined) {
+          newBooking.luggageBags = payload.luggage;
+          newBooking.luggage = payload.luggage;
+        }
 
         setBookings((prev) => [newBooking, ...prev]);
         return { success: true, booking: b };
@@ -419,10 +550,128 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     }
 
     setBookings((prev) => prev.filter((b) => b.id !== id));
+    setSelectedBookingIds((prev) => prev.filter((sid) => sid !== id));
     if (activeBookingId === id) {
       setActiveBookingId(null);
     }
     return true;
+  };
+
+  const toggleBookingSelection = useCallback((id: string) => {
+    setSelectedBookingIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }, []);
+
+  const selectBookings = useCallback((ids: string[]) => {
+    setSelectedBookingIds(ids);
+  }, []);
+
+  const clearBookingSelection = useCallback(() => {
+    setSelectedBookingIds([]);
+  }, []);
+
+  const bulkChangeBookingStatus = async (
+    ids: string[],
+    status: BookingStatus
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (ids.length === 0) return { success: true };
+
+    const backendStatusMap: Record<BookingStatus, string> = {
+      pending: "NEW",
+      confirmed: "CONFIRMED",
+      in_progress: "IN_PROGRESS",
+      completed: "COMPLETED",
+      cancelled: "CANCELLED",
+    };
+    const backendStatus = backendStatusMap[status] || status.toUpperCase();
+
+    try {
+      setIsBulkProcessing(true);
+      try {
+        await bulkBookingsAction({
+          bookingIds: ids,
+          type: "status_change",
+          booking_status: backendStatus,
+        });
+      } catch (err: any) {
+        // Fallback to parallel single-booking PATCH calls if the bulk endpoint is not deployed yet (404/405)
+        if (err?.status === 404 || err?.status === 405) {
+          await Promise.all(
+            ids.map((id) => {
+              const target = bookings.find((b) => b.id === id);
+              const identifier = target?.refNumber || id;
+              return updateAdminBooking(identifier, {
+                booking_status: backendStatus,
+              });
+            })
+          );
+        } else {
+          throw err;
+        }
+      }
+
+      setBookings((prev) =>
+        prev.map((b) => (ids.includes(b.id) ? { ...b, status } : b))
+      );
+      setSelectedBookingIds([]);
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || "Failed to update selected bookings.",
+      };
+    } finally {
+      setIsBulkProcessing(false);
+    }
+  };
+
+  const bulkDeleteBookings = async (
+    ids: string[]
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (ids.length === 0) return { success: true };
+
+    try {
+      setIsBulkProcessing(true);
+      try {
+        await bulkBookingsAction({
+          bookingIds: ids,
+          type: "delete",
+        });
+      } catch (err: any) {
+        // Fallback to parallel single-booking DELETE calls if the bulk endpoint is not deployed yet (404/405)
+        if (err?.status === 404 || err?.status === 405) {
+          await Promise.all(
+            ids.map((id) => {
+              const target = bookings.find((b) => b.id === id);
+              const identifier = target?.refNumber || id;
+              return deleteBookingApi(identifier);
+            })
+          );
+        } else {
+          throw err;
+        }
+      }
+
+      setBookings((prev) => prev.filter((b) => !ids.includes(b.id)));
+      setSelectedBookingIds([]);
+      if (activeBookingId && ids.includes(activeBookingId)) {
+        setActiveBookingId(null);
+      }
+      if (totalBookings !== null) {
+        setTotalBookings((prev) =>
+          prev !== null ? Math.max(0, prev - ids.length) : null
+        );
+      }
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || "Failed to delete selected bookings.",
+      };
+    } finally {
+      setIsBulkProcessing(false);
+    }
   };
 
   const counts = useMemo(() => {
@@ -478,6 +727,12 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       value={{
         bookings,
         isLoading,
+        page,
+        pageSize: BOOKINGS_PAGE_SIZE,
+        totalBookings,
+        totalPages,
+        hasNextPage,
+        setPage,
         refreshBookings,
         activeBookingId,
         activeBooking,
@@ -492,6 +747,13 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         updateBooking,
         assignDriver,
         deleteBooking,
+        selectedBookingIds,
+        toggleBookingSelection,
+        selectBookings,
+        clearBookingSelection,
+        isBulkProcessing,
+        bulkChangeBookingStatus,
+        bulkDeleteBookings,
         searchQuery,
         setSearchQuery,
         statusFilter,

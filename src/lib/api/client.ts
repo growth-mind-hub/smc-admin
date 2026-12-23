@@ -5,6 +5,7 @@ export interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
   idempotencyKey?: string;
   forceRefresh?: boolean;
+  timeoutMs?: number;
   _isRetry?: boolean;
 }
 
@@ -110,6 +111,7 @@ export async function apiRequest<T>(
     requiresAuth = false,
     idempotencyKey,
     forceRefresh = false,
+    timeoutMs,
     headers: customHeaders = {},
     ...customOptions
   } = options;
@@ -209,7 +211,10 @@ export async function apiRequest<T>(
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT);
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        timeoutMs ?? API_CONFIG.TIMEOUT
+      );
 
       const response = await fetch(url, {
         ...customOptions,

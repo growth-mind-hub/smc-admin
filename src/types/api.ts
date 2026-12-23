@@ -34,6 +34,9 @@ export interface ApiVehicle {
   id: number;
   name: string;
   slug?: string | null;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  fleetNumber?: string | null;
   description?: string | null;
   passengerCapacity: number | null;
   luggageCapacity: number | null;
@@ -41,6 +44,7 @@ export interface ApiVehicle {
   vehicleTypeId?: number | null;
   vehicleType?: string | null;
   imageUrl?: string | null;
+  imageUrls?: string[];
   status: "active" | "inactive";
   isActive?: boolean;
   createdAt?: string;
@@ -60,7 +64,9 @@ export interface VehiclesResponse {
 }
 
 export interface SingleVehicleResponse {
-  vehicle: ApiVehicle;
+  success?: boolean;
+  vehicle?: ApiVehicle;
+  data?: ApiVehicle;
 }
 
 // ==========================================
@@ -247,6 +253,8 @@ export interface AdminManualBookingPayload {
     address: string;
   };
   add_ons: AddOnSelection[];
+  passengers?: number;
+  luggage?: number;
   driver_name?: string;
   driver_phone?: string;
   hours?: number;
@@ -300,6 +308,13 @@ export interface ApiBackendBooking {
     fleet_number?: string;
     [key: string]: any;
   };
+  passengers?: number | null;
+  passenger_count?: number | null;
+  persons?: number | null;
+  pax?: number | null;
+  luggage?: number | null;
+  luggage_bags?: number | null;
+  luggage_count?: number | null;
   driver_name?: string | null;
   driver_phone?: string | null;
   created_at: string;
@@ -307,15 +322,62 @@ export interface ApiBackendBooking {
   paid_at?: string | null;
 }
 
+export interface BookingsPaginationMeta {
+  total?: number;
+  totalCount?: number;
+  page?: number;
+  limit?: number;
+  totalPages?: number;
+  total_pages?: number;
+  hasNextPage?: boolean;
+  hasPrevPage?: boolean;
+}
+
 export interface BookingsListResponse {
-  bookings: ApiBackendBooking[];
-  data?: ApiBackendBooking[] | { bookings: ApiBackendBooking[] };
+  bookings?: ApiBackendBooking[];
+  data?:
+    | ApiBackendBooking[]
+    | {
+        bookings?: ApiBackendBooking[];
+        items?: ApiBackendBooking[];
+        total?: number;
+        totalCount?: number;
+        page?: number;
+        limit?: number;
+        totalPages?: number;
+        pagination?: BookingsPaginationMeta;
+        meta?: BookingsPaginationMeta;
+      };
+  total?: number;
+  totalCount?: number;
+  page?: number;
+  limit?: number;
+  totalPages?: number;
+  total_pages?: number;
+  pagination?: BookingsPaginationMeta;
+  meta?: BookingsPaginationMeta;
 }
 
 export interface AdminUpdateBookingPayload {
   booking_status?: string;
   driver_name?: string;
   driver_phone?: string;
+}
+
+export type BulkBookingActionType = "status_change" | "delete";
+
+export interface AdminBulkBookingPayload {
+  bookingIds: string[];
+  type: BulkBookingActionType;
+  booking_status?: string;
+}
+
+export interface AdminBulkBookingResponse {
+  success?: boolean;
+  message?: string;
+  updatedCount?: number;
+  deletedCount?: number;
+  [key: string]: any;
 }
 
 // ==========================================
@@ -370,13 +432,23 @@ export interface VehicleImageResponse {
   message?: string;
   imageUrl?: string;
   image_url?: string;
+  url?: string;
   vehicle?: ApiVehicle;
+  data?: {
+    imageUrl?: string;
+    image_url?: string;
+    url?: string;
+    [key: string]: any;
+  };
   [key: string]: any;
 }
 
 export interface AdminCreateVehiclePayload {
   name: string;
   slug?: string;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  fleetNumber?: string;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;
@@ -396,6 +468,9 @@ export interface AdminCreateVehiclePayload {
 export interface AdminUpdateVehiclePayload {
   name?: string;
   slug?: string;
+  meta_title?: string | null;
+  meta_description?: string | null;
+  fleetNumber?: string;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;

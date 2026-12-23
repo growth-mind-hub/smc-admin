@@ -10,7 +10,16 @@ import { useBookings } from "@/context/BookingContext";
 import { Plus } from "lucide-react";
 
 export default function BookingsPage() {
-  const { counts, openNewBookingModal, isLoading, bookings, refreshBookings } = useBookings();
+  const {
+    counts,
+    totalBookings,
+    hasNextPage,
+    page,
+    openNewBookingModal,
+    isLoading,
+    bookings,
+    refreshBookings,
+  } = useBookings();
 
   React.useEffect(() => {
     if (bookings.length === 0) {
@@ -34,7 +43,11 @@ export default function BookingsPage() {
                 <div className="h-4 w-28 bg-stone-200 rounded animate-pulse mt-0.5" />
               ) : (
                 <div className="justify-start text-color-input-placeholder text-xs font-normal font-['Manrope'] leading-5">
-                  {counts.all} total bookings
+                  {totalBookings !== null
+                    ? `${totalBookings} total bookings`
+                    : hasNextPage || page > 1
+                    ? `Page ${page} · ${counts.all} bookings loaded`
+                    : `${counts.all} total bookings`}
                 </div>
               )}
             </div>

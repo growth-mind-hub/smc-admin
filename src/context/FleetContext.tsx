@@ -16,12 +16,13 @@ import { invalidateApiCache } from "@/lib/api/client";
 import { ApiVehicle } from "@/types/api";
 import { API_CONFIG } from "@/config/api";
 import { slugify } from "@/lib/slug";
+import { getDefaultFleetSeo } from "@/data/initialFleetSeo";
 
 interface FleetContextType {
   vehicles: Vehicle[];
   isLoading: boolean;
   error: string | null;
-  refreshVehicles: () => Promise<void>;
+  refreshVehicles: (forceRefresh?: boolean) => Promise<void>;
   isAddVehicleModalOpen: boolean;
   openAddVehicleModal: () => void;
   closeAddVehicleModal: () => void;
@@ -98,30 +99,43 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     savedSlugs[`api_${v.id}`] ||
     slugify(v.name);
 
+  const resolvedRawImage =
+    v.imageUrl ||
+    (Array.isArray((v as any).imageUrls) && (v as any).imageUrls.length > 0
+      ? (v as any).imageUrls[0]
+      : undefined);
+
+  const defaultSeo = getDefaultFleetSeo(v.name, slug, v.passengerCapacity);
+
   return {
     id: String(v.id),
     apiId: v.id,
-    fleetNumber: `SMC-${String(index + 1).padStart(3, "0")}`,
+    fleetNumber: (v as any).fleetNumber || `SMC-${String(index + 1).padStart(3, "0")}`,
     name: v.name,
     slug,
+    metaTitle: v.meta_title || (v as any).metaTitle || defaultSeo.metaTitle,
+    metaDescription:
+      v.meta_description ||
+      (v as any).metaDescription ||
+      defaultSeo.metaDescription,
     model: v.description || v.vehicleType || "Maxi Cab",
     description: v.description || "",
     category: inferCategory(v.name, v.passengerCapacity),
-    plateNumber: driver.plate,
+    plateNumber: (v as any).fleetNumber || driver.plate,
     paxCapacity: v.passengerCapacity || 6,
     luggageCapacity: v.luggageCapacity || 4,
     baseRate,
     arrivalDriveway,
     meetAndGreet: arrivalDriveway,
     hourlyRate,
-    status: v.status === "active" || v.isActive !== false ? "active" : "inactive",
+    status: v.status === "inactive" || v.isActive === false ? "inactive" : "active",
     driverName: driver.name,
     driverPhone: driver.phone,
     features: ["Air Conditioning", "Executive Seating", "Luggage Space"],
-    imageUrl: v.imageUrl
-      ? v.imageUrl.startsWith("http")
-        ? v.imageUrl
-        : `${API_CONFIG.BASE_URL}${v.imageUrl.startsWith("/") ? "" : "/"}${v.imageUrl}`
+    imageUrl: resolvedRawImage
+      ? resolvedRawImage.startsWith("http")
+        ? resolvedRawImage
+        : `${API_CONFIG.BASE_URL}${resolvedRawImage.startsWith("/") ? "" : "/"}${resolvedRawImage}`
       : undefined,
     imagePath: "/assets/2edae.png",
     lastServiceDate: "2026-10-01",
@@ -139,14 +153,14 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isFetchingRef = useRef(false);
 
-  const refreshVehicles = useCallback(async () => {
-    if (isFetchingRef.current) return;
+  const refreshVehicles = useCallback(async (forceRefresh = false) => {
+    if (isFetchingRef.current && !forceRefresh) return;
     isFetchingRef.current = true;
 
     try {
       setIsLoading(true);
       setError(null);
-      const res = await getVehicles();
+      const res = await getVehicles(undefined, { forceRefresh });
 
       const rawList: any[] =
         (res && Array.isArray(res.data) && res.data) ||
@@ -229,157 +243,180 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
   const closeEditVehicleModal = () => setEditingVehicle(null);
 
   const addVehicle = async (data: Partial<Vehicle>) => {
-    try {
-      const baseFare = data.baseRate || 65;
-      const hourly = data.hourlyRate || 60;
-      const arrivalRate = data.arrivalDriveway || data.meetAndGreet || baseFare + 10;
-      const targetSlug = data.slug?.trim() || slugify(data.name || "vehicle");
+    const baseFare = data.baseRate || 65;
+    const hourly = data.hourlyRate || 60;
+    const arrivalRate = data.arrivalDriveway || data.meetAndGreet || baseFare + 10;
+    const targetSlug = data.slug?.trim() || slugify(data.name || "vehicle");
 
-      // Try creating via API
+    const created: any = await apiCreateVehicle({
+      name: data.name || "New Vehicle",
+      slug: targetSlug,
+      meta_title: data.metaTitle?.trim() || null,
+      meta_description: data.metaDescription?.trim() || null,
+      fleetNumber: data.fleetNumber?.trim() || undefined,
+      description:
+        data.description !== undefined
+          ? data.description
+          : data.model || "Executive MPV",
+      passengerCapacity: data.paxCapacity || 6,
+      luggageCapacity: data.luggageCapacity || 4,
+      currency: "SGD",
+      vehicleTypeId: null,
+      imageUrl: data.imageUrl || null,
+      status: data.status === "active" ? "active" : "inactive",
+      prices: {
+        arrival: { amount: arrivalRate },
+        departure_transfer: { amount: baseFare },
+        hourly: { amount: hourly, minimumHours: 3 },
+      },
+    });
+
+    const createdVehicle =
+      created?.vehicle || created?.data || (created?.id ? created : null);
+
+    if (createdVehicle?.id) {
       try {
-        const created = await apiCreateVehicle({
-          name: data.name || "New Vehicle",
-          slug: targetSlug,
-          description: data.description !== undefined ? data.description : (data.model || "Executive MPV"),
-          passengerCapacity: data.paxCapacity || 6,
-          luggageCapacity: data.luggageCapacity || 4,
-          currency: "SGD",
-          vehicleTypeId: null,
-          imageUrl: data.imageUrl || null,
-          status: data.status === "active" ? "active" : "inactive",
-          prices: {
-            arrival: { amount: arrivalRate },
-            departure_transfer: { amount: baseFare },
-            hourly: { amount: hourly, minimumHours: 3 },
-          },
-        });
-
-        if (created?.vehicle) {
-          try {
-            if (typeof window !== "undefined") {
-              const stored = localStorage.getItem("smc_fleet_slugs");
-              const map = stored ? JSON.parse(stored) : {};
-              map[String(created.vehicle.id)] = targetSlug;
-              localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
-            }
-          } catch {}
-
-          if ((data as any).imageFile) {
-            try {
-              await apiUploadVehicleImage(created.vehicle.id, (data as any).imageFile);
-            } catch (imgErr) {
-              console.warn("Failed to upload image for created vehicle:", imgErr);
-            }
-          }
-          await refreshVehicles();
-          closeAddVehicleModal();
-          return;
+        if (typeof window !== "undefined") {
+          const stored = localStorage.getItem("smc_fleet_slugs");
+          const map = stored ? JSON.parse(stored) : {};
+          map[String(createdVehicle.id)] = targetSlug;
+          localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
         }
-      } catch (apiErr) {
-        console.warn("API create vehicle failed, adding to local state:", apiErr);
+      } catch {}
+
+      if ((data as any).imageFile) {
+        try {
+          await apiUploadVehicleImage(createdVehicle.id, (data as any).imageFile);
+        } catch (imgErr: any) {
+          invalidateApiCache("vehicles");
+          await refreshVehicles(true);
+          const errWithId: any = new Error(
+            `Vehicle "${createdVehicle.name || data.name}" was created, but image upload failed: ${
+              imgErr?.message || "Please retry uploading the photo."
+            }`
+          );
+          errWithId.createdVehicleId = createdVehicle.id;
+          throw errWithId;
+        }
       }
 
-      // Fallback local addition
-      const newVehicle: Vehicle = {
-        id: `v-${Date.now()}`,
-        fleetNumber: data.fleetNumber || `SMC-00${vehicles.length + 1}`,
-        name: data.name || "New Vehicle",
-        slug: targetSlug,
-        model: data.model || "Toyota Alphard",
-        description: data.description || "",
-        category: data.category || "6_seater",
-        plateNumber: data.plateNumber || "SGA 1111 A",
-        paxCapacity: data.paxCapacity || 6,
-        luggageCapacity: data.luggageCapacity || 4,
-        baseRate: baseFare,
-        hourlyRate: hourly,
-        status: data.status || "active",
-        driverName: data.driverName || "Assigned Driver",
-        driverPhone: data.driverPhone || "+65 9111 2222",
-        features: data.features || ["Air Conditioning", "Leather Seats"],
-        lastServiceDate: new Date().toISOString().split("T")[0],
-      };
-      setVehicles((prev) => [...prev, newVehicle]);
-    } finally {
+      invalidateApiCache("vehicles");
+      await refreshVehicles(true);
       closeAddVehicleModal();
+      return;
     }
+
+    throw new Error("Failed to create vehicle: unexpected server response.");
   };
 
   const updateVehicle = async (id: string, updates: Partial<Vehicle>) => {
     const target = vehicles.find((v) => v.id === id);
     const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
 
+    if (!numId) {
+      throw new Error("Invalid vehicle ID. Please refresh and try again.");
+    }
+
     if (updates.slug) {
       try {
         if (typeof window !== "undefined") {
           const stored = localStorage.getItem("smc_fleet_slugs");
           const map = stored ? JSON.parse(stored) : {};
-          if (numId) map[String(numId)] = updates.slug;
+          map[String(numId)] = updates.slug;
           map[id] = updates.slug;
           localStorage.setItem("smc_fleet_slugs", JSON.stringify(map));
         }
       } catch {}
     }
 
-    if (numId) {
-      try {
-        // 1. Update vehicle metadata
-        await apiUpdateVehicle(numId, {
-          name: updates.name,
-          slug: updates.slug,
-          description: updates.description !== undefined ? updates.description : updates.model,
-          passengerCapacity: updates.paxCapacity,
-          luggageCapacity: updates.luggageCapacity,
-          status: updates.status ? (updates.status === "active" ? "active" : "inactive") : undefined,
+    const nextStatus = updates.status
+      ? updates.status === "active"
+        ? "active"
+        : "inactive"
+      : undefined;
+
+    // 1. Update vehicle metadata
+    await apiUpdateVehicle(numId, {
+      name: updates.name,
+      slug: updates.slug,
+      ...(updates.metaTitle !== undefined
+        ? { meta_title: updates.metaTitle.trim() || null }
+        : {}),
+      ...(updates.metaDescription !== undefined
+        ? { meta_description: updates.metaDescription.trim() || null }
+        : {}),
+      fleetNumber: updates.fleetNumber?.trim() || undefined,
+      description: updates.description !== undefined ? updates.description : updates.model,
+      passengerCapacity: updates.paxCapacity,
+      luggageCapacity: updates.luggageCapacity,
+      status: nextStatus,
+      ...(nextStatus !== undefined ? { isActive: nextStatus === "active" } : {}),
+    });
+
+    // 2. If rate changed, update service rates
+    if (
+      updates.baseRate !== undefined ||
+      (updates as any).arrivalDriveway !== undefined ||
+      (updates as any).meetAndGreet !== undefined
+    ) {
+      if (updates.baseRate !== undefined) {
+        await setVehicleServiceRate(numId, "departure_transfer", {
+          amount: updates.baseRate,
+          currency: "SGD",
+          status: "active",
         });
+      }
+      const arrivalRate =
+        (updates as any).arrivalDriveway !== undefined
+          ? (updates as any).arrivalDriveway
+          : (updates as any).meetAndGreet !== undefined
+          ? (updates as any).meetAndGreet
+          : updates.baseRate !== undefined
+          ? updates.baseRate + 10
+          : undefined;
 
-        // 2. If rate changed, update service rates
-        if (updates.baseRate !== undefined || (updates as any).arrivalDriveway !== undefined || (updates as any).meetAndGreet !== undefined) {
-          if (updates.baseRate !== undefined) {
-            await setVehicleServiceRate(numId, "departure_transfer", {
-              amount: updates.baseRate,
-              currency: "SGD",
-            });
-          }
-          const arrivalRate = (updates as any).arrivalDriveway !== undefined
-            ? (updates as any).arrivalDriveway
-            : (updates as any).meetAndGreet !== undefined
-            ? (updates as any).meetAndGreet
-            : (updates.baseRate !== undefined ? updates.baseRate + 10 : undefined);
-
-          if (arrivalRate !== undefined) {
-            await setVehicleServiceRate(numId, "arrival", {
-              amount: arrivalRate,
-              currency: "SGD",
-            });
-          }
-        }
-        if (updates.hourlyRate !== undefined || (updates as any).charter8h !== undefined) {
-          const pkg8h = (updates as any).charter8h !== undefined
-            ? (updates as any).charter8h
-            : (updates.hourlyRate ? updates.hourlyRate * 8 : undefined);
-          await setVehicleServiceRate(numId, "hourly", {
-            amount: updates.hourlyRate || Math.round((pkg8h || 480) / 8),
-            eightHourAmount: pkg8h,
-            currency: "SGD",
-            minimumHours: 3,
-          });
-        }
-
-        invalidateApiCache("vehicles");
-        setVehicles((prev) =>
-          prev.map((v) => (v.id === id ? { ...v, ...updates } : v))
-        );
-        closeEditVehicleModal();
-        return;
-      } catch (err) {
-        console.warn("API update vehicle failed, updating local state:", err);
+      if (arrivalRate !== undefined) {
+        await setVehicleServiceRate(numId, "arrival", {
+          amount: arrivalRate,
+          currency: "SGD",
+          status: "active",
+        });
       }
     }
+    if (updates.hourlyRate !== undefined || (updates as any).charter8h !== undefined) {
+      const pkg8h =
+        (updates as any).charter8h !== undefined
+          ? (updates as any).charter8h
+          : updates.hourlyRate
+          ? updates.hourlyRate * 8
+          : undefined;
+      await setVehicleServiceRate(numId, "hourly", {
+        amount: updates.hourlyRate || Math.round((pkg8h || 480) / 8),
+        eightHourAmount: pkg8h,
+        currency: "SGD",
+        minimumHours: 3,
+        status: "active",
+      });
+    }
 
-    setVehicles((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, ...updates } : v))
-    );
+    // Track inactive IDs if toggled via Edit modal
+    if (nextStatus) {
+      try {
+        if (typeof window !== "undefined") {
+          const stored = localStorage.getItem("smc_inactive_vehicle_ids");
+          let ids: number[] = stored ? JSON.parse(stored) : [];
+          if (nextStatus === "inactive") {
+            if (!ids.includes(numId)) ids.push(numId);
+          } else {
+            ids = ids.filter((i) => i !== numId);
+          }
+          localStorage.setItem("smc_inactive_vehicle_ids", JSON.stringify(ids));
+        }
+      } catch {}
+    }
+
+    invalidateApiCache("vehicles");
+    await refreshVehicles(true);
     closeEditVehicleModal();
   };
 
@@ -431,9 +468,24 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
     if (!numId) throw new Error("Invalid vehicle ID for image upload");
 
-    const res = await apiUploadVehicleImage(numId, file);
-    await refreshVehicles();
-    return { success: true, imageUrl: res.imageUrl || res.image_url };
+    const res: any = await apiUploadVehicleImage(numId, file);
+    const rawUrl =
+      res?.imageUrl ||
+      res?.image_url ||
+      res?.vehicle?.imageUrl ||
+      res?.vehicle?.image_url ||
+      res?.data?.imageUrl ||
+      (Array.isArray(res?.vehicle?.imageUrls) ? res.vehicle.imageUrls[0] : undefined);
+
+    const resolvedUrl = rawUrl
+      ? rawUrl.startsWith("http")
+        ? rawUrl
+        : `${API_CONFIG.BASE_URL}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`
+      : undefined;
+
+    invalidateApiCache("vehicles");
+    await refreshVehicles(true);
+    return { success: true, imageUrl: resolvedUrl };
   };
 
   const deleteVehicleImage = async (id: string | number) => {
@@ -442,7 +494,8 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     if (!numId) throw new Error("Invalid vehicle ID for image deletion");
 
     await apiDeleteVehicleImage(numId);
-    await refreshVehicles();
+    invalidateApiCache("vehicles");
+    await refreshVehicles(true);
     return { success: true };
   };
 

@@ -422,6 +422,8 @@ export default function NewBookingModal() {
       pickup: { address: pickupLocation.trim() },
       drop: { address: dropoffLocation.trim() },
       add_ons: addOnsPayload,
+      ...(passengers !== "" ? { passengers: Number(passengers) } : {}),
+      ...(luggageBags !== "" ? { luggage: Number(luggageBags) } : {}),
       driver_name: driverName.trim() || undefined,
       driver_phone: driverPhone.trim()
         ? driverPhone.trim().startsWith("+")

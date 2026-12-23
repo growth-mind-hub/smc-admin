@@ -57,6 +57,7 @@ export const API_CONFIG = {
     // Admin Booking Management
     ADMIN_BOOKINGS: "/api/v1/bookings",
     ADMIN_CREATE_BOOKING: "/api/v1/bookings",
+    ADMIN_BULK_BOOKINGS: "/api/v1/bookings/bulk",
     ADMIN_BOOKING_DETAIL: (idOrBookingNumber: string) =>
       `/api/v1/bookings/${idOrBookingNumber}`,
     ADMIN_UPDATE_BOOKING: (idOrBookingNumber: string) =>

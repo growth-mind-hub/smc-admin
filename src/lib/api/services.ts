@@ -38,6 +38,8 @@ import {
   AdminManualBookingResponse,
   BookingsListResponse,
   AdminUpdateBookingPayload,
+  AdminBulkBookingPayload,
+  AdminBulkBookingResponse,
   ApiBackendBooking,
 } from "@/types/api";
 
@@ -49,13 +51,17 @@ import {
  * 1. List vehicle cards with current rates
  * GET /api/vehicles
  */
-export async function getVehicles(params?: {
-  persons?: number;
-  luggage?: number;
-}): Promise<VehiclesResponse> {
+export async function getVehicles(
+  params?: {
+    persons?: number;
+    luggage?: number;
+  },
+  options?: { forceRefresh?: boolean }
+): Promise<VehiclesResponse> {
   return apiRequest<VehiclesResponse>(API_CONFIG.ENDPOINTS.VEHICLES, {
     method: "GET",
     params,
+    forceRefresh: options?.forceRefresh,
   });
 }
 
@@ -166,16 +172,39 @@ export async function checkoutBooking(
 }
 
 /**
- * List all bookings from backend
- * GET /api/v1/bookings
+ * List bookings from backend with pagination support
+ * GET /api/v1/bookings?page=1&limit=50
  */
-export async function getAdminBookings(): Promise<BookingsListResponse> {
+export async function getAdminBookings(params?: {
+  page?: number;
+  limit?: number;
+  status?: string;
+  search?: string;
+}): Promise<BookingsListResponse> {
   return apiRequest<BookingsListResponse>(
     API_CONFIG.ENDPOINTS.ADMIN_BOOKINGS,
     {
       method: "GET",
+      params,
       requiresAuth: true,
       forceRefresh: true,
+    }
+  );
+}
+
+/**
+ * Bulk status change or bulk delete bookings
+ * POST /api/v1/bookings/bulk
+ */
+export async function bulkBookingsAction(
+  payload: AdminBulkBookingPayload
+): Promise<AdminBulkBookingResponse> {
+  return apiRequest<AdminBulkBookingResponse>(
+    API_CONFIG.ENDPOINTS.ADMIN_BULK_BOOKINGS,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
     }
   );
 }
@@ -555,7 +584,11 @@ export async function uploadVehicleImage(
   imageFile: File | Blob
 ): Promise<VehicleImageResponse> {
   const formData = new FormData();
-  formData.append("image", imageFile);
+  const fileName =
+    imageFile instanceof File && imageFile.name
+      ? imageFile.name
+      : "vehicle-image.webp";
+  formData.append("image", imageFile, fileName);
 
   return apiRequest<VehicleImageResponse>(
     API_CONFIG.ENDPOINTS.VEHICLE_IMAGE(vehicleId),
@@ -563,6 +596,7 @@ export async function uploadVehicleImage(
       method: "POST",
       body: formData,
       requiresAuth: true,
+      timeoutMs: 45000,
     }
   );
 }

@@ -6,6 +6,7 @@ import { VehicleStatus } from "@/types/fleet";
 import { X, AlertCircle, Trash2, Globe, Sparkles } from "lucide-react";
 import { slugify, sanitizeSlugInput, isValidSlug } from "@/lib/slug";
 import NumericInput from "@/Components/Common/NumericInput";
+import FleetSeoFields from "@/Components/Fleet/FleetSeoFields";
 
 export default function EditVehicleModal() {
   const {
@@ -22,6 +23,8 @@ export default function EditVehicleModal() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [isSlugManual, setIsSlugManual] = useState(false);
+  const [metaTitle, setMetaTitle] = useState("");
+  const [metaDescription, setMetaDescription] = useState("");
   const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
   const [imagePath, setImagePath] = useState("/assets/2edae.png");
@@ -50,6 +53,8 @@ export default function EditVehicleModal() {
       setName(editingVehicle.name);
       setSlug(editingVehicle.slug || slugify(editingVehicle.name));
       setIsSlugManual(Boolean(editingVehicle.slug));
+      setMetaTitle(editingVehicle.metaTitle || "");
+      setMetaDescription(editingVehicle.metaDescription || "");
       setModel(editingVehicle.model);
       setDescription(editingVehicle.description || "");
       setImagePath(editingVehicle.imagePath || "/assets/2edae.png");
@@ -71,6 +76,10 @@ export default function EditVehicleModal() {
         (hr * 8);
       setCharter8h(pkg8h);
       setIsActive(editingVehicle.status === "active");
+      setSubmitError(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   }, [editingVehicle]);
 
@@ -158,6 +167,9 @@ export default function EditVehicleModal() {
       if (res.imageUrl) setCurrentImageUrl(res.imageUrl);
       setSelectedFile(null);
       setImagePreviewUrl(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     } catch (err: any) {
       setImageMessage({ type: "error", text: err?.message || "Failed to upload photo" });
     } finally {
@@ -231,19 +243,22 @@ export default function EditVehicleModal() {
 
     try {
       setIsSubmitting(true);
-      // Auto-upload selected file if user didn't hit Upload Now separately
+      // Upload selected photo first and surface any failure directly rather than silently ignoring it
       if (selectedFile) {
-        try {
-          await uploadVehicleImage(editingVehicle.id, selectedFile);
-        } catch (uploadErr) {
-          console.warn("Image upload during save error:", uploadErr);
+        const imgRes = await uploadVehicleImage(editingVehicle.id, selectedFile);
+        if (imgRes.imageUrl) {
+          setCurrentImageUrl(imgRes.imageUrl);
         }
+        setSelectedFile(null);
+        setImagePreviewUrl(null);
       }
 
       await updateVehicle(editingVehicle.id, {
         fleetNumber: fleetNumber.trim(),
         name: name.trim(),
         slug: trimmedSlug,
+        metaTitle: metaTitle.trim(),
+        metaDescription: metaDescription.trim(),
         model: model.trim() || name.trim() || "Vehicle",
         description: truncateToWordLimit(description.trim(), 300),
         plateNumber: fleetNumber.trim(),
@@ -398,6 +413,23 @@ export default function EditVehicleModal() {
                   </span>
                 </div>
               </div>
+
+              {/* SEO Meta Title & Meta Description */}
+              <FleetSeoFields
+                vehicleName={name}
+                vehicleDescription={description}
+                slug={slug}
+                metaTitle={metaTitle}
+                metaDescription={metaDescription}
+                onMetaTitleChange={(val) => {
+                  setMetaTitle(val);
+                  if (submitError) setSubmitError(null);
+                }}
+                onMetaDescriptionChange={(val) => {
+                  setMetaDescription(val);
+                  if (submitError) setSubmitError(null);
+                }}
+              />
 
               {/* Description (max 300 words) */}
               <div className="self-stretch flex flex-col justify-start items-start gap-1">

@@ -8,6 +8,8 @@ export interface Vehicle {
   fleetNumber: string;
   name: string;
   slug?: string;
+  metaTitle?: string;
+  metaDescription?: string;
   model: string;
   description?: string;
   category: "6_seater" | "7_seater" | "9_seater" | "13_seater" | "wheelchair" | "luxury_sedan";

@@ -5,15 +5,23 @@ import { useFleet } from "@/context/FleetContext";
 import { VehicleStatus } from "@/types/fleet";
 import { X, AlertCircle, Globe, Sparkles } from "lucide-react";
 import { slugify, sanitizeSlugInput, isValidSlug } from "@/lib/slug";
+import FleetSeoFields from "@/Components/Fleet/FleetSeoFields";
 
 export default function AddVehicleModal() {
-  const { isAddVehicleModalOpen, closeAddVehicleModal, addVehicle, totalVehiclesCount } =
-    useFleet();
+  const {
+    isAddVehicleModalOpen,
+    closeAddVehicleModal,
+    addVehicle,
+    uploadVehicleImage,
+    totalVehiclesCount,
+  } = useFleet();
 
   const [fleetNumber, setFleetNumber] = useState("");
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [isSlugManual, setIsSlugManual] = useState(false);
+  const [metaTitle, setMetaTitle] = useState("");
+  const [metaDescription, setMetaDescription] = useState("");
   const [description, setDescription] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
@@ -74,12 +82,15 @@ export default function AddVehicleModal() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [createdVehicleId, setCreatedVehicleId] = useState<number | null>(null);
 
   const handleClose = useCallback(() => {
     setFleetNumber("");
     setName("");
     setSlug("");
     setIsSlugManual(false);
+    setMetaTitle("");
+    setMetaDescription("");
     setDescription("");
     setSelectedFile(null);
     setImagePreviewUrl(null);
@@ -95,6 +106,7 @@ export default function AddVehicleModal() {
     setCharter8h("");
     setIsActive(true);
     setSubmitError(null);
+    setCreatedVehicleId(null);
     setTouched({});
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -109,6 +121,8 @@ export default function AddVehicleModal() {
       setName("");
       setSlug("");
       setIsSlugManual(false);
+      setMetaTitle("");
+      setMetaDescription("");
       setDescription("");
       setSelectedFile(null);
       setImagePreviewUrl(null);
@@ -124,6 +138,7 @@ export default function AddVehicleModal() {
       setCharter8h("");
       setIsActive(true);
       setSubmitError(null);
+      setCreatedVehicleId(null);
       setTouched({});
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
@@ -292,10 +307,20 @@ export default function AddVehicleModal() {
 
     try {
       setIsSubmitting(true);
+
+      // If the vehicle was already created on a previous attempt and only photo upload failed, retry only the upload
+      if (createdVehicleId && selectedFile) {
+        await uploadVehicleImage(createdVehicleId, selectedFile);
+        handleClose();
+        return;
+      }
+
       await addVehicle({
         fleetNumber: fleetNumber.trim() || `SMC-00${totalVehiclesCount + 1}`,
         name: name.trim(),
         slug: slug.trim() || slugify(name.trim()),
+        metaTitle: metaTitle.trim(),
+        metaDescription: metaDescription.trim(),
         model: name.trim() || "Vehicle",
         description: truncateToWordLimit(description.trim(), 300),
         category: "6_seater",
@@ -316,6 +341,9 @@ export default function AddVehicleModal() {
 
       handleClose();
     } catch (err: any) {
+      if (err?.createdVehicleId) {
+        setCreatedVehicleId(err.createdVehicleId);
+      }
       setSubmitError(err?.message || "Failed to create vehicle in fleet.");
     } finally {
       setIsSubmitting(false);
@@ -490,6 +518,23 @@ export default function AddVehicleModal() {
                   </p>
                 )}
               </div>
+
+              {/* SEO Meta Title & Meta Description */}
+              <FleetSeoFields
+                vehicleName={name}
+                vehicleDescription={description}
+                slug={slug}
+                metaTitle={metaTitle}
+                metaDescription={metaDescription}
+                onMetaTitleChange={(val) => {
+                  setMetaTitle(val);
+                  if (submitError) setSubmitError(null);
+                }}
+                onMetaDescriptionChange={(val) => {
+                  setMetaDescription(val);
+                  if (submitError) setSubmitError(null);
+                }}
+              />
 
               {/* Description (max 300 words) */}
               <div className="self-stretch flex flex-col justify-start items-start gap-1">

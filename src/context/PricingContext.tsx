@@ -177,6 +177,25 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
             return addon;
           });
 
+          // Ensure a Wheelchair add-on row is always available in the admin pricing list
+          const hasWheelchair = normalizedAddOns.some(
+            (a) => a.code === "WHEELCHAIR" || (a.name || "").toLowerCase().includes("wheelchair")
+          );
+          if (!hasWheelchair) {
+            normalizedAddOns.push({
+              id: -1,
+              code: "WHEELCHAIR",
+              name: "Wheelchair Assistance",
+              description: "Wheelchair-accessible vehicle boarding and safety restraint assistance",
+              pricing_type: "FIXED",
+              price: 0,
+              currency: "SGD",
+              status: "ACTIVE",
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+          }
+
           setAddOns(normalizedAddOns);
 
           // If the backend record was misnamed "Arrival Driveway Pickup", heal it in the database
@@ -363,7 +382,10 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await createAddOn(payload);
       if (res && res.add_on) {
-        setAddOns((prev) => [...prev, res.add_on]);
+        setAddOns((prev) => {
+          const filtered = prev.filter((a) => a.id >= 0 && a.code !== res.add_on.code);
+          return [...filtered, res.add_on];
+        });
         return true;
       }
       return false;

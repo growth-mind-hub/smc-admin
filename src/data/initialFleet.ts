@@ -1,4 +1,5 @@
 import { Vehicle } from "@/types/fleet";
+import { INITIAL_FLEET_SEO } from "./initialFleetSeo";
 
 export const initialFleet: Vehicle[] = [
   {
@@ -6,6 +7,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-001",
     name: "6 Seater Maxi Cab",
     slug: "6-seater-maxi-cab",
+    ...INITIAL_FLEET_SEO["6-seater-maxi-cab"],
     model: "Toyota Vellfire / Alphard",
     category: "6_seater",
     plateNumber: "SHA 5678 B",
@@ -29,6 +31,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-002",
     name: "7 Seater Maxi Cab",
     slug: "7-seater-maxi-cab",
+    ...INITIAL_FLEET_SEO["7-seater-maxi-cab"],
     model: "Toyota Vellfire",
     category: "7_seater",
     plateNumber: "SGB 1234 A",
@@ -52,6 +55,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-003",
     name: "9 Seater Maxi Cab",
     slug: "9-seater-maxi-cab",
+    ...INITIAL_FLEET_SEO["9-seater-maxi-cab"],
     model: "Toyota Hiace",
     category: "9_seater",
     plateNumber: "SDC 3456 E",
@@ -75,6 +79,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-004",
     name: "13 Seater Maxi Cab",
     slug: "13-seater-maxi-cab",
+    ...INITIAL_FLEET_SEO["13-seater-maxi-cab"],
     model: "Toyota Hiace Super Long",
     category: "13_seater",
     plateNumber: "PA 9988 X",
@@ -98,6 +103,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-005",
     name: "6 Seater Luxury Maxi Cab",
     slug: "6-seater-luxury-maxi-cab",
+    ...INITIAL_FLEET_SEO["6-seater-luxury-maxi-cab"],
     model: "Toyota Alphard Executive",
     category: "luxury_sedan",
     plateNumber: "SLX 8888 C",
@@ -121,6 +127,7 @@ export const initialFleet: Vehicle[] = [
     fleetNumber: "SMC-006",
     name: "Wheelchair Maxi Cab",
     slug: "wheelchair-maxi-cab",
+    ...INITIAL_FLEET_SEO["wheelchair-maxi-cab"],
     model: "Modified Toyota Hiace",
     category: "wheelchair",
     plateNumber: "SHB 7766 W",
