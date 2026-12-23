@@ -29,15 +29,19 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
 
   const currentImage = images[activeSlide];
 
-  const driverInitials = vehicle.driverName
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const driverInitials = vehicle.driverName?.trim()
+    ? vehicle.driverName
+        .trim()
+        .split(/\s+/)
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "NA";
 
   const openWhatsApp = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!vehicle.driverPhone?.trim()) return;
     window.open(
       `https://wa.me/${vehicle.driverPhone.replace(/[^0-9]/g, "")}`,
       "_blank"
@@ -203,24 +207,32 @@ export default function FleetCard({ vehicle }: FleetCardProps) {
           </div>
           <div className="flex-1 min-w-0 inline-flex flex-col justify-start items-start">
             <div className="self-stretch h-4 flex flex-col justify-start items-start overflow-hidden">
-              <div className="justify-start text-color-text-primary text-xs font-semibold font-['Manrope'] leading-4 truncate">
-                {vehicle.driverName}
+              <div
+                className={`justify-start text-xs font-semibold font-['Manrope'] leading-4 truncate ${
+                  vehicle.driverName?.trim()
+                    ? "text-color-text-primary"
+                    : "text-stone-400 italic font-medium"
+                }`}
+              >
+                {vehicle.driverName?.trim() || "No Driver Assigned"}
               </div>
             </div>
             <div className="self-stretch flex flex-col justify-start items-start">
               <div className="justify-start text-color-input-placeholder text-xs font-normal font-['Manrope'] leading-4 truncate">
-                {vehicle.driverPhone}
+                {vehicle.driverPhone?.trim() || "Assign in Edit Vehicle"}
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={openWhatsApp}
-            className="size-7 bg-color-status-success rounded-md flex justify-center items-center flex-shrink-0 cursor-pointer hover:opacity-90 transition-opacity text-white"
-            title="Chat on WhatsApp"
-          >
-            <WhatsAppIcon className="size-4 text-white" />
-          </button>
+          {vehicle.driverPhone?.trim() && (
+            <button
+              type="button"
+              onClick={openWhatsApp}
+              className="size-7 bg-color-status-success rounded-md flex justify-center items-center flex-shrink-0 cursor-pointer hover:opacity-90 transition-opacity text-white"
+              title="Chat on WhatsApp"
+            >
+              <WhatsAppIcon className="size-4 text-white" />
+            </button>
+          )}
         </div>
 
         {/* 6 Specs Rows */}

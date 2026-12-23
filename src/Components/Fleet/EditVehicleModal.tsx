@@ -77,8 +77,8 @@ export default function EditVehicleModal() {
       setSelectedFiles([]);
       setImagePreviewUrls([]);
       setImageMessage(null);
-      setDriverName(editingVehicle.driverName);
-      setDriverPhone(editingVehicle.driverPhone);
+      setDriverName(editingVehicle.driverName || "");
+      setDriverPhone(editingVehicle.driverPhone || "");
       setPaxCapacity(editingVehicle.paxCapacity);
       setLuggageCapacity(editingVehicle.luggageCapacity);
       setBaseFare(editingVehicle.baseRate);
@@ -712,7 +712,8 @@ export default function EditVehicleModal() {
                   type="text"
                   value={driverName}
                   onChange={(e) => setDriverName(e.target.value)}
-                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none"
+                  placeholder="e.g. Ahmad Rizal"
+                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
 
@@ -724,7 +725,8 @@ export default function EditVehicleModal() {
                   type="text"
                   value={driverPhone}
                   onChange={(e) => setDriverPhone(e.target.value)}
-                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none"
+                  placeholder="+65 9101 1234"
+                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
             </div>

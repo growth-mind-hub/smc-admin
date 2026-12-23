@@ -37,6 +37,8 @@ export interface ApiVehicle {
   meta_title?: string | null;
   meta_description?: string | null;
   fleetNumber?: string | null;
+  driverName?: string | null;
+  driverPhone?: string | null;
   description?: string | null;
   passengerCapacity: number | null;
   luggageCapacity: number | null;
@@ -464,6 +466,8 @@ export interface AdminCreateVehiclePayload {
   meta_title?: string | null;
   meta_description?: string | null;
   fleetNumber?: string;
+  driverName?: string | null;
+  driverPhone?: string | null;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;
@@ -486,6 +490,8 @@ export interface AdminUpdateVehiclePayload {
   meta_title?: string | null;
   meta_description?: string | null;
   fleetNumber?: string;
+  driverName?: string | null;
+  driverPhone?: string | null;
   description?: string;
   passengerCapacity?: number | null;
   luggageCapacity?: number | null;

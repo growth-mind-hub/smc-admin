@@ -156,8 +156,8 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     meetAndGreet: arrivalDriveway,
     hourlyRate,
     status: v.status === "inactive" || v.isActive === false ? "inactive" : "active",
-    driverName: driver.name,
-    driverPhone: driver.phone,
+    driverName: v.driverName || "",
+    driverPhone: v.driverPhone || "",
     features: ["Air Conditioning", "Executive Seating", "Luggage Space"],
     imageUrl: resolvedImages[0],
     images: resolvedImages,
@@ -269,6 +269,8 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
       meta_title: data.metaTitle?.trim() || null,
       meta_description: data.metaDescription?.trim() || null,
       fleetNumber: targetFleetNumber,
+      driverName: data.driverName?.trim() || null,
+      driverPhone: data.driverPhone?.trim() || null,
       description:
         data.description !== undefined
           ? data.description
@@ -406,6 +408,12 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         ? { meta_description: updates.metaDescription.trim() || null }
         : {}),
       fleetNumber: updates.fleetNumber?.trim() || undefined,
+      ...(updates.driverName !== undefined
+        ? { driverName: updates.driverName.trim() || null }
+        : {}),
+      ...(updates.driverPhone !== undefined
+        ? { driverPhone: updates.driverPhone.trim() || null }
+        : {}),
       description:
         updates.description !== undefined ? updates.description : updates.model,
       passengerCapacity: updates.paxCapacity,
