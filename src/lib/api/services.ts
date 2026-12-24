@@ -580,19 +580,22 @@ export async function adminRefreshToken(
 // ==========================================
 
 /**
- * 27. Upload Vehicle Image
+ * 27. Upload Vehicle Image(s) in a single FormData request
  * POST /api/v1/vehicles/:id/image
  */
 export async function uploadVehicleImage(
   vehicleId: number | string,
-  imageFile: File | Blob
+  imageInput: File | Blob | (File | Blob)[]
 ): Promise<VehicleImageResponse> {
+  const files = Array.isArray(imageInput) ? imageInput : [imageInput];
   const formData = new FormData();
-  const fileName =
-    imageFile instanceof File && imageFile.name
-      ? imageFile.name
-      : "vehicle-image.webp";
-  formData.append("image", imageFile, fileName);
+  files.forEach((imageFile, index) => {
+    const fileName =
+      imageFile instanceof File && imageFile.name
+        ? imageFile.name
+        : `vehicle-image-${index + 1}.webp`;
+    formData.append("image", imageFile, fileName);
+  });
 
   return apiRequest<VehicleImageResponse>(
     API_CONFIG.ENDPOINTS.VEHICLE_IMAGE(vehicleId),
@@ -600,7 +603,7 @@ export async function uploadVehicleImage(
       method: "POST",
       body: formData,
       requiresAuth: true,
-      timeoutMs: 45000,
+      timeoutMs: 60000,
     }
   );
 }

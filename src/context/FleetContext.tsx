@@ -67,6 +67,35 @@ const driverProfiles: Record<number, { name: string; phone: string; plate: strin
   10: { name: "Raymond Chen", phone: "+65 9808 8901", plate: "SMC 1808 H" },
 };
 
+function extractUploadedImageUrls(res: any): string[] {
+  const urls: string[] = [];
+  const pushAll = (val: unknown) => {
+    if (Array.isArray(val)) {
+      val.forEach((u) => {
+        if (typeof u === "string" && u.trim()) urls.push(u.trim());
+      });
+    } else if (typeof val === "string" && val.trim()) {
+      urls.push(val.trim());
+    }
+  };
+
+  pushAll(res?.imageUrls);
+  pushAll(res?.images);
+  pushAll(res?.imageUrl);
+  pushAll(res?.image_url);
+  pushAll(res?.url);
+  pushAll(res?.vehicle?.imageUrls);
+  pushAll(res?.vehicle?.images);
+  pushAll(res?.vehicle?.imageUrl);
+  pushAll(res?.vehicle?.image_url);
+  pushAll(res?.data?.imageUrls);
+  pushAll(res?.data?.images);
+  pushAll(res?.data?.imageUrl);
+  pushAll(res?.data?.image_url);
+
+  return Array.from(new Set(urls));
+}
+
 function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
   const driver = driverProfiles[v.id] || {
     name: `Driver ${index + 1}`,
@@ -313,30 +342,17 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         : [];
 
       if (filesToUpload.length > 0) {
-        const uploadedUrls: string[] = [];
         try {
-          for (const file of filesToUpload.slice(0, 5)) {
-            const imgRes: any = await apiUploadVehicleImage(createdVehicle.id, file);
-            const u =
-              imgRes?.imageUrl ||
-              imgRes?.image_url ||
-              imgRes?.vehicle?.imageUrl ||
-              imgRes?.data?.imageUrl;
-            if (u) uploadedUrls.push(u);
-            if (Array.isArray(imgRes?.vehicle?.images)) {
-              uploadedUrls.push(...imgRes.vehicle.images);
-            }
-            if (Array.isArray(imgRes?.vehicle?.imageUrls)) {
-              uploadedUrls.push(...imgRes.vehicle.imageUrls);
-            }
-          }
+          const imgRes: any = await apiUploadVehicleImage(
+            createdVehicle.id,
+            filesToUpload.slice(0, 5)
+          );
+          const uploadedUrls = extractUploadedImageUrls(imgRes);
           if (uploadedUrls.length > 0 && typeof window !== "undefined") {
             try {
               const storedImgs = localStorage.getItem("smc_fleet_images");
               const imgMap = storedImgs ? JSON.parse(storedImgs) : {};
-              imgMap[String(createdVehicle.id)] = Array.from(
-                new Set(uploadedUrls)
-              ).slice(0, 5);
+              imgMap[String(createdVehicle.id)] = uploadedUrls.slice(0, 5);
               localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
             } catch {}
           }
@@ -571,24 +587,10 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
     if (!numId) throw new Error("Invalid vehicle ID for image upload");
 
-    const uploadedUrls: string[] = [];
-    for (const file of files.slice(0, 5)) {
-      const res: any = await apiUploadVehicleImage(numId, file);
-      const url =
-        res?.imageUrl ||
-        res?.image_url ||
-        res?.vehicle?.imageUrl ||
-        res?.data?.imageUrl;
-      if (url) uploadedUrls.push(url);
-      if (Array.isArray(res?.vehicle?.images)) {
-        uploadedUrls.push(...res.vehicle.images);
-      }
-      if (Array.isArray(res?.vehicle?.imageUrls)) {
-        uploadedUrls.push(...res.vehicle.imageUrls);
-      }
-    }
+    const res: any = await apiUploadVehicleImage(numId, files.slice(0, 5));
+    const uploadedUrls = extractUploadedImageUrls(res);
 
-    const normalizedUploaded = Array.from(new Set(uploadedUrls)).map((u) =>
+    const normalizedUploaded = uploadedUrls.map((u) =>
       u.startsWith("http") ? u : `${API_CONFIG.BASE_URL}${u.startsWith("/") ? "" : "/"}${u}`
     );
 

@@ -449,11 +449,15 @@ export interface VehicleImageResponse {
   message?: string;
   imageUrl?: string;
   image_url?: string;
+  imageUrls?: string[];
+  images?: string[];
   url?: string;
   vehicle?: ApiVehicle;
   data?: {
     imageUrl?: string;
     image_url?: string;
+    imageUrls?: string[];
+    images?: string[];
     url?: string;
     [key: string]: any;
   };
