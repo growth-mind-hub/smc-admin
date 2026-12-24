@@ -85,6 +85,19 @@ async function handleProxy(
     });
 
     const contentType = backendRes.headers.get("content-type") || "";
+    const contentLength = backendRes.headers.get("content-length");
+
+    if (request.method === "HEAD") {
+      return new NextResponse(null, {
+        status: backendRes.status,
+        headers: {
+          "Content-Type": contentType || "application/octet-stream",
+          ...(contentLength ? { "Content-Length": contentLength } : {}),
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     if (contentType.includes("application/json")) {
       const data = await backendRes.json();
       return NextResponse.json(data, {
@@ -100,6 +113,7 @@ async function handleProxy(
       status: backendRes.status,
       headers: {
         "Content-Type": contentType || "application/octet-stream",
+        ...(contentLength ? { "Content-Length": contentLength } : {}),
         "Cache-Control": "no-store",
       },
     });
@@ -117,6 +131,13 @@ async function handleProxy(
 }
 
 export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> }
+) {
+  return handleProxy(request, context);
+}
+
+export async function HEAD(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {

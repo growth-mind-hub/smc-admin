@@ -6,6 +6,7 @@ import { VehicleStatus } from "@/types/fleet";
 import { X, AlertCircle, Globe, Sparkles } from "lucide-react";
 import { slugify, sanitizeSlugInput, isValidSlug } from "@/lib/slug";
 import FleetSeoFields from "@/Components/Fleet/FleetSeoFields";
+import PhoneNumberInput from "@/Components/Common/PhoneNumberInput";
 
 export default function AddVehicleModal() {
   const {
@@ -774,20 +775,15 @@ export default function AddVehicleModal() {
                 <label className="text-color-input-placeholder text-xs font-semibold uppercase tracking-wide">
                   Driver Phone
                 </label>
-                <input
-                  type="text"
+                <PhoneNumberInput
                   value={driverPhone}
-                  onChange={(e) => {
-                    setDriverPhone(e.target.value);
+                  onChange={(val) => {
+                    setDriverPhone(val);
                     if (submitError) setSubmitError(null);
                   }}
                   onBlur={() => markTouched("driverPhone")}
-                  placeholder="+65 9101 1234"
-                  className={`self-stretch h-10 px-3 py-2.5 rounded-lg outline outline-1 outline-offset-[-1px] text-xs text-color-text-primary font-normal focus:outline-none transition-all ${
-                    touched.driverPhone && validationErrors.driverPhone
-                      ? "bg-red-50/50 outline-red-400 focus:ring-1 focus:ring-red-400"
-                      : "bg-stone-100 outline-color-border-subtle focus:ring-1 focus:ring-amber-500"
-                  }`}
+                  placeholder="9101 1234"
+                  hasError={Boolean(touched.driverPhone && validationErrors.driverPhone)}
                 />
                 {touched.driverPhone && validationErrors.driverPhone && (
                   <p className="text-red-600 text-[11px] font-medium flex items-center gap-1 mt-0.5 animate-in fade-in">

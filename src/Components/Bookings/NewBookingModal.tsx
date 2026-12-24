@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/Shared/Icons";
 import PlacesAutocompleteInput from "@/Components/Common/PlacesAutocompleteInput";
+import PhoneNumberInput from "@/Components/Common/PhoneNumberInput";
 
 const SERVICES_CATALOG = [
   {
@@ -603,20 +604,15 @@ export default function NewBookingModal() {
                     <label className="text-color-input-placeholder text-xs font-semibold uppercase tracking-wide">
                       Phone Number <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="text"
+                    <PhoneNumberInput
                       value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
+                      onChange={(val) => {
+                        setPhone(val);
                         if (submitError) setSubmitError(null);
                       }}
                       onBlur={() => markTouched("phone")}
-                      placeholder="Enter phone number"
-                      className={`w-full h-10 px-3 py-2 rounded-lg outline outline-1 outline-offset-[-1px] text-xs text-slate-900 font-normal focus:outline-none transition-all ${
-                        touched.phone && validationErrors.phone
-                          ? "bg-red-50/50 outline-red-400 focus:ring-1 focus:ring-red-400"
-                          : "bg-stone-100 outline-color-border-subtle focus:ring-1 focus:ring-amber-500"
-                      }`}
+                      placeholder="9123 4567"
+                      hasError={Boolean(touched.phone && validationErrors.phone)}
                     />
                     {touched.phone && validationErrors.phone && (
                       <p className="text-red-600 text-[11px] font-medium flex items-center gap-1 mt-0.5 animate-in fade-in">
@@ -1115,20 +1111,16 @@ export default function NewBookingModal() {
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <input
-                    type="text"
+                  <PhoneNumberInput
                     value={driverPhone}
-                    onChange={(e) => {
-                      setDriverPhone(e.target.value);
+                    onChange={(val) => {
+                      setDriverPhone(val);
                       if (submitError) setSubmitError(null);
                     }}
                     onBlur={() => markTouched("driverPhone")}
-                    placeholder="Enter driver phone (optional)"
-                    className={`w-full h-9 px-3 bg-white rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
-                      touched.driverPhone && validationErrors.driverPhone
-                        ? "border border-red-400 focus:ring-1 focus:ring-red-400"
-                        : "border border-slate-300 focus:ring-1 focus:ring-amber-500"
-                    }`}
+                    placeholder="Driver phone (optional)"
+                    compact
+                    hasError={Boolean(touched.driverPhone && validationErrors.driverPhone)}
                   />
                   {touched.driverPhone && validationErrors.driverPhone && (
                     <p className="text-red-600 text-[11px] font-medium flex items-center gap-1 mt-0.5">

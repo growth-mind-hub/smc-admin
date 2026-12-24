@@ -26,6 +26,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/Shared/Icons";
+import PhoneNumberInput from "@/Components/Common/PhoneNumberInput";
 
 export default function BookingDetailsModal() {
   const {
@@ -621,12 +622,11 @@ export default function BookingDetailsModal() {
                         placeholder="Driver Full Name (e.g. Ahmad Rizal)"
                         className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
                       />
-                      <input
-                        type="text"
+                      <PhoneNumberInput
                         value={inputDriverPhone}
-                        onChange={(e) => setInputDriverPhone(e.target.value)}
-                        placeholder="Driver Phone (e.g. +65 9101 1234)"
-                        className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        onChange={setInputDriverPhone}
+                        placeholder="9101 1234"
+                        compact
                       />
                       <div className="flex justify-end items-center gap-2 pt-1">
                         <button
@@ -683,7 +683,7 @@ export default function BookingDetailsModal() {
                           type="button"
                           onClick={() => {
                             setInputDriverName(hasDriverAssigned ? driverName : "");
-                            setInputDriverPhone(hasDriverAssigned ? driverPhone : "+65 ");
+                            setInputDriverPhone(hasDriverAssigned ? driverPhone : "");
                             setIsEditingDriver(true);
                           }}
                           className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"

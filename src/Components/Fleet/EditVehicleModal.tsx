@@ -5,8 +5,42 @@ import { useFleet } from "@/context/FleetContext";
 import { VehicleStatus } from "@/types/fleet";
 import { X, AlertCircle, Trash2, Globe, Sparkles } from "lucide-react";
 import { slugify, sanitizeSlugInput, isValidSlug } from "@/lib/slug";
+import { API_CONFIG } from "@/config/api";
 import NumericInput from "@/Components/Common/NumericInput";
 import FleetSeoFields from "@/Components/Fleet/FleetSeoFields";
+import PhoneNumberInput from "@/Components/Common/PhoneNumberInput";
+
+async function fetchExistingImageSize(rawUrl: string): Promise<number | null> {
+  try {
+    const baseUrl = API_CONFIG.BASE_URL.replace(/\/$/, "");
+    let fetchUrl = rawUrl;
+    if (rawUrl.startsWith(baseUrl)) {
+      const relativePath = rawUrl.slice(baseUrl.length);
+      fetchUrl = `${API_CONFIG.PROXY_PREFIX}${relativePath.startsWith("/") ? "" : "/"}${relativePath}`;
+    } else if (
+      rawUrl.startsWith("/") &&
+      !rawUrl.startsWith(API_CONFIG.PROXY_PREFIX) &&
+      !rawUrl.startsWith("/assets/")
+    ) {
+      fetchUrl = `${API_CONFIG.PROXY_PREFIX}${rawUrl}`;
+    }
+
+    const headRes = await fetch(fetchUrl, { method: "HEAD", cache: "no-store" });
+    if (headRes.ok) {
+      const len = headRes.headers.get("content-length");
+      if (len && !isNaN(Number(len)) && Number(len) > 0) {
+        return Number(len);
+      }
+    }
+
+    const getRes = await fetch(fetchUrl, { cache: "no-store" });
+    if (!getRes.ok) return null;
+    const blob = await getRes.blob();
+    return blob.size > 0 ? blob.size : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function EditVehicleModal() {
   const {
@@ -33,6 +67,8 @@ export default function EditVehicleModal() {
   const [imagePath, setImagePath] = useState("/assets/2edae.png");
   const [initialExistingImages, setInitialExistingImages] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
+  const [existingImageSizes, setExistingImageSizes] = useState<Record<string, number>>({});
+  const [isLoadingImageSizes, setIsLoadingImageSizes] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -40,16 +76,27 @@ export default function EditVehicleModal() {
   const [imageMessage, setImageMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const totalExistingBytes = useMemo(
+    () => existingImages.reduce((sum, url) => sum + (existingImageSizes[url] ?? 0), 0),
+    [existingImages, existingImageSizes]
+  );
   const totalSelectedBytes = useMemo(
     () => selectedFiles.reduce((sum, f) => sum + f.size, 0),
     [selectedFiles]
   );
+  const totalCombinedBytes = totalExistingBytes + totalSelectedBytes;
   const totalImagesCount = existingImages.length + selectedFiles.length;
   const hasExistingImagesChanged =
     existingImages.length !== initialExistingImages.length ||
     existingImages.some((url, idx) => url !== initialExistingImages[idx]);
-  const needsImageSync =
-    selectedFiles.length > 0 || (hasExistingImagesChanged && existingImages.length > 0);
+  const shouldDeleteAllPhotos =
+    existingImages.length === 0 &&
+    selectedFiles.length === 0 &&
+    initialExistingImages.length > 0;
+  const shouldUploadPhotos =
+    selectedFiles.length > 0 ||
+    (hasExistingImagesChanged && existingImages.length > 0);
+  const needsImageSync = shouldUploadPhotos || shouldDeleteAllPhotos;
 
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -81,6 +128,7 @@ export default function EditVehicleModal() {
           : [];
       setInitialExistingImages(initImgs);
       setExistingImages(initImgs);
+      setExistingImageSizes({});
       setSelectedFiles([]);
       setImagePreviewUrls([]);
       setImageMessage(null);
@@ -104,6 +152,43 @@ export default function EditVehicleModal() {
       }
     }
   }, [editingVehicle]);
+
+  // Calculate storage size of existing server images for the 5 MB combined budget
+  useEffect(() => {
+    const urlsToMeasure = existingImages.filter(
+      (url) => existingImageSizes[url] === undefined
+    );
+    if (urlsToMeasure.length === 0) return;
+
+    let cancelled = false;
+    setIsLoadingImageSizes(true);
+
+    Promise.all(
+      urlsToMeasure.map(async (url) => ({
+        url,
+        size: await fetchExistingImageSize(url),
+      }))
+    )
+      .then((results) => {
+        if (cancelled) return;
+        setExistingImageSizes((prev) => {
+          const next = { ...prev };
+          results.forEach(({ url, size }) => {
+            if (size !== null) {
+              next[url] = size;
+            }
+          });
+          return next;
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingImageSizes(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [existingImages, existingImageSizes]);
 
   // Description word count helper
   const wordCount = useMemo(() => {
@@ -194,12 +279,12 @@ export default function EditVehicleModal() {
     }
 
     const incomingBytes = incoming.reduce((sum, f) => sum + f.size, 0);
-    if (totalSelectedBytes + incomingBytes > MAX_TOTAL_BYTES) {
-      const currentMb = (totalSelectedBytes / (1024 * 1024)).toFixed(2);
+    if (totalCombinedBytes + incomingBytes > MAX_TOTAL_BYTES) {
+      const currentMb = (totalCombinedBytes / (1024 * 1024)).toFixed(2);
       const addedMb = (incomingBytes / (1024 * 1024)).toFixed(2);
       setImageMessage({
         type: "error",
-        text: `Total storage limit of 5 MB exceeded (${currentMb} MB + ${addedMb} MB). Please select smaller images.`,
+        text: `Total storage limit of 5 MB exceeded (${currentMb} MB existing + new + ${addedMb} MB selected). Remove an existing photo or pick smaller images.`,
       });
       return;
     }
@@ -225,6 +310,21 @@ export default function EditVehicleModal() {
     try {
       setIsUploadingImage(true);
       setImageMessage(null);
+
+      if (shouldDeleteAllPhotos) {
+        await deleteVehicleImage(editingVehicle.id);
+        setImageMessage({
+          type: "success",
+          text: "All vehicle photos removed successfully!",
+        });
+        setInitialExistingImages([]);
+        setExistingImages([]);
+        setExistingImageSizes({});
+        setSelectedFiles([]);
+        setImagePreviewUrls([]);
+        return;
+      }
+
       const keptCount = existingImages.length;
       const newCount = selectedFiles.length;
       const res = await uploadVehicleImages(
@@ -248,7 +348,7 @@ export default function EditVehicleModal() {
         fileInputRef.current.value = "";
       }
     } catch (err: any) {
-      setImageMessage({ type: "error", text: err?.message || "Failed to upload photos" });
+      setImageMessage({ type: "error", text: err?.message || "Failed to update photos" });
     } finally {
       setIsUploadingImage(false);
     }
@@ -298,8 +398,10 @@ export default function EditVehicleModal() {
       setSubmitError("Vehicle description cannot exceed 300 words.");
       return;
     }
-    if (selectedFiles.length === 0 && existingImages.length === 0) {
-      setSubmitError("At least one vehicle photo is required.");
+    if (shouldUploadPhotos && totalCombinedBytes > MAX_TOTAL_BYTES) {
+      setSubmitError(
+        `Combined photos (${(totalCombinedBytes / (1024 * 1024)).toFixed(2)} MB) exceed the 5.00 MB limit. Remove a photo before saving.`
+      );
       return;
     }
     if (paxCapacity < 1 || paxCapacity > 100) {
@@ -321,8 +423,13 @@ export default function EditVehicleModal() {
 
     try {
       setIsSubmitting(true);
-      // Upload kept existing + new photos in one request when photos changed
-      if (needsImageSync) {
+      // Case 1-3: upload kept existing + new photos in one request; Case 4: delete all if all removed
+      if (shouldDeleteAllPhotos) {
+        await deleteVehicleImage(editingVehicle.id);
+        setInitialExistingImages([]);
+        setExistingImages([]);
+        setExistingImageSizes({});
+      } else if (shouldUploadPhotos) {
         const imgRes = await uploadVehicleImages(
           editingVehicle.id,
           selectedFiles,
@@ -577,20 +684,20 @@ export default function EditVehicleModal() {
                   )}
                 </div>
 
-                {/* Photo Counter */}
+                {/* Photo Counter & Combined Storage */}
                 <div className="self-stretch flex items-center justify-between text-[11px] font-semibold text-slate-500">
                   <span>
                     {totalImagesCount} / {MAX_IMAGES} images
                   </span>
-                  {selectedFiles.length > 0 && (
-                    <span
-                      className={
-                        totalSelectedBytes >= MAX_TOTAL_BYTES ? "text-amber-600" : ""
-                      }
-                    >
-                      New: {(totalSelectedBytes / (1024 * 1024)).toFixed(2)} / 5.00 MB
-                    </span>
-                  )}
+                  <span
+                    className={
+                      totalCombinedBytes >= MAX_TOTAL_BYTES ? "text-amber-600" : ""
+                    }
+                  >
+                    {isLoadingImageSizes
+                      ? "Calculating storage..."
+                      : `Total: ${(totalCombinedBytes / (1024 * 1024)).toFixed(2)} / 5.00 MB`}
+                  </span>
                 </div>
 
                 {/* Preview Box */}
@@ -618,6 +725,11 @@ export default function EditVehicleModal() {
                           >
                             <X className="size-3" />
                           </button>
+                          {existingImageSizes[url] !== undefined && (
+                            <div className="absolute bottom-1 left-1 right-1 bg-slate-950/75 text-white text-[9px] px-1.5 py-0.5 rounded truncate">
+                              {(existingImageSizes[url] / (1024 * 1024)).toFixed(2)} MB
+                            </div>
+                          )}
                         </div>
                       ))}
                       {imagePreviewUrls.map((url, idx) => (
@@ -671,7 +783,7 @@ export default function EditVehicleModal() {
 
                   <button
                     type="button"
-                    disabled={totalImagesCount >= MAX_IMAGES || totalSelectedBytes >= MAX_TOTAL_BYTES}
+                    disabled={totalImagesCount >= MAX_IMAGES || totalCombinedBytes >= MAX_TOTAL_BYTES}
                     onClick={() => fileInputRef.current?.click()}
                     className="flex-1 h-9 px-3 bg-stone-100 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold rounded-lg border border-stone-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
@@ -680,7 +792,7 @@ export default function EditVehicleModal() {
                     </svg>
                     {totalImagesCount >= MAX_IMAGES
                       ? "Max 5 Images Reached"
-                      : totalSelectedBytes >= MAX_TOTAL_BYTES
+                      : totalCombinedBytes >= MAX_TOTAL_BYTES
                       ? "5 MB Limit Reached"
                       : `Add Photos (${MAX_IMAGES - totalImagesCount} left)`}
                   </button>
@@ -690,10 +802,16 @@ export default function EditVehicleModal() {
                       type="button"
                       disabled={isUploadingImage}
                       onClick={handleUploadImageNow}
-                      className="h-9 px-3 bg-color-background-brand hover:opacity-90 text-color-text-inverse text-xs font-semibold rounded-lg transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className={`h-9 px-3 text-xs font-semibold rounded-lg transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        shouldDeleteAllPhotos
+                          ? "bg-red-600 hover:bg-red-700 text-white"
+                          : "bg-color-background-brand hover:opacity-90 text-color-text-inverse"
+                      }`}
                     >
                       {isUploadingImage
                         ? "Syncing..."
+                        : shouldDeleteAllPhotos
+                        ? "Confirm Remove All Photos"
                         : selectedFiles.length > 0
                         ? `Upload Now (${selectedFiles.length})`
                         : "Save Photo Changes"}
@@ -756,12 +874,10 @@ export default function EditVehicleModal() {
                 <div className="justify-start text-color-input-placeholder text-xs font-semibold font-['Manrope'] uppercase leading-4 tracking-wide">
                   Driver Phone
                 </div>
-                <input
-                  type="text"
+                <PhoneNumberInput
                   value={driverPhone}
-                  onChange={(e) => setDriverPhone(e.target.value)}
-                  placeholder="+65 9101 1234"
-                  className="self-stretch h-10 px-3 py-2.5 bg-stone-100 rounded-lg outline outline-1 outline-offset-[-1px] outline-color-border-subtle text-xs text-color-text-primary font-normal font-['Manrope'] focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  onChange={setDriverPhone}
+                  placeholder="9101 1234"
                 />
               </div>
             </div>
