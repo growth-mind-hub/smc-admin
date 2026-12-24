@@ -95,11 +95,11 @@ async function handleProxy(
       });
     }
 
-    const textData = await backendRes.text();
-    return new NextResponse(textData, {
+    const buffer = await backendRes.arrayBuffer();
+    return new NextResponse(buffer, {
       status: backendRes.status,
       headers: {
-        "Content-Type": contentType || "text/plain",
+        "Content-Type": contentType || "application/octet-stream",
         "Cache-Control": "no-store",
       },
     });

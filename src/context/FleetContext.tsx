@@ -34,7 +34,11 @@ interface FleetContextType {
   addVehicle: (data: Partial<Vehicle>) => Promise<void>;
   updateVehicle: (id: string, updates: Partial<Vehicle>) => Promise<void>;
   uploadVehicleImage: (id: string | number, file: File | Blob) => Promise<{ success: boolean; imageUrl?: string }>;
-  uploadVehicleImages: (id: string | number, files: (File | Blob)[]) => Promise<{ success: boolean; images: string[] }>;
+  uploadVehicleImages: (
+    id: string | number,
+    files: (File | Blob)[],
+    existingUrlsToKeep?: string[]
+  ) => Promise<{ success: boolean; images: string[] }>;
   deleteVehicleImage: (id: string | number) => Promise<{ success: boolean }>;
   toggleVehicleStatus: (id: string) => Promise<void>;
   deleteVehicle: (id: string) => Promise<{ success: boolean; error?: string }>;
@@ -66,6 +70,57 @@ const driverProfiles: Record<number, { name: string; phone: string; plate: strin
   9: { name: "David Lim", phone: "+65 9707 7890", plate: "SMC 1707 G" },
   10: { name: "Raymond Chen", phone: "+65 9808 8901", plate: "SMC 1808 H" },
 };
+
+async function fetchExistingImageAsFile(
+  rawUrl: string,
+  index: number
+): Promise<File> {
+  const baseUrl = API_CONFIG.BASE_URL.replace(/\/$/, "");
+  let fetchUrl = rawUrl;
+
+  if (rawUrl.startsWith(baseUrl)) {
+    const relativePath = rawUrl.slice(baseUrl.length);
+    fetchUrl = `${API_CONFIG.PROXY_PREFIX}${relativePath.startsWith("/") ? "" : "/"}${relativePath}`;
+  } else if (
+    rawUrl.startsWith("/") &&
+    !rawUrl.startsWith(API_CONFIG.PROXY_PREFIX) &&
+    !rawUrl.startsWith("/assets/")
+  ) {
+    fetchUrl = `${API_CONFIG.PROXY_PREFIX}${rawUrl}`;
+  }
+
+  const res = await fetch(fetchUrl, { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(
+      `Failed to fetch existing photo ${index + 1} (${res.status}) before re-uploading.`
+    );
+  }
+
+  const blob = await res.blob();
+  if (!blob || blob.size === 0) {
+    throw new Error(`Existing photo ${index + 1} returned an empty file.`);
+  }
+
+  const mimeType =
+    blob.type || res.headers.get("content-type") || "image/jpeg";
+  const ext =
+    mimeType === "image/png"
+      ? "png"
+      : mimeType === "image/webp"
+      ? "webp"
+      : "jpg";
+
+  let fileName = `existing-image-${index + 1}.${ext}`;
+  try {
+    const pathname = new URL(rawUrl, "http://localhost").pathname;
+    const baseName = pathname.split("/").pop();
+    if (baseName && /\.[a-zA-Z0-9]+$/.test(baseName)) {
+      fileName = baseName;
+    }
+  } catch {}
+
+  return new File([blob], fileName, { type: mimeType });
+}
 
 function extractUploadedImageUrls(res: any): string[] {
   const urls: string[] = [];
@@ -145,8 +200,12 @@ function mapApiToVehicle(v: ApiVehicle, index: number): Vehicle {
     .map(normalizeImgUrl);
 
   const cachedImgs = (savedImages[String(v.id)] || []).map(normalizeImgUrl);
-  const resolvedImages = Array.from(
-    new Set([...normalizedApiImages, ...cachedImgs])
+  // Backend imageUrls is authoritative whenever present so removed/replaced photos do not ghost back
+  const hasBackendImageList = Array.isArray(v.imageUrls) || Array.isArray(v.images);
+  const resolvedImages = (
+    normalizedApiImages.length > 0 || hasBackendImageList
+      ? Array.from(new Set(normalizedApiImages))
+      : Array.from(new Set(cachedImgs))
   ).slice(0, 5);
 
   const slug =
@@ -582,24 +641,45 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     return { success: true, imageUrl: resolvedUrl };
   };
 
-  const uploadVehicleImages = async (id: string | number, files: (File | Blob)[]) => {
+  const uploadVehicleImages = async (
+    id: string | number,
+    files: (File | Blob)[],
+    existingUrlsToKeep: string[] = []
+  ) => {
     const target = vehicles.find((v) => v.id === String(id));
     const numId = target?.apiId || (!isNaN(Number(id)) ? Number(id) : null);
     if (!numId) throw new Error("Invalid vehicle ID for image upload");
 
-    const res: any = await apiUploadVehicleImage(numId, files.slice(0, 5));
+    // Backend POST /api/v1/vehicles/:id/image replaces the vehicle's photo list,
+    // so any existing photos the user kept must be re-included alongside new files.
+    const keptFiles =
+      existingUrlsToKeep.length > 0
+        ? await Promise.all(
+            existingUrlsToKeep.map((url, idx) => fetchExistingImageAsFile(url, idx))
+          )
+        : [];
+
+    const combinedFiles = [...keptFiles, ...files].slice(0, 5);
+    if (combinedFiles.length === 0) {
+      throw new Error("Please select at least one photo to upload.");
+    }
+
+    const res: any = await apiUploadVehicleImage(numId, combinedFiles);
     const uploadedUrls = extractUploadedImageUrls(res);
 
     const normalizedUploaded = uploadedUrls.map((u) =>
       u.startsWith("http") ? u : `${API_CONFIG.BASE_URL}${u.startsWith("/") ? "" : "/"}${u}`
     );
 
-    if (uploadedUrls.length > 0 && typeof window !== "undefined") {
+    if (typeof window !== "undefined") {
       try {
         const storedImgs = localStorage.getItem("smc_fleet_images");
         const imgMap = storedImgs ? JSON.parse(storedImgs) : {};
-        const existing: string[] = imgMap[String(numId)] || [];
-        imgMap[String(numId)] = Array.from(new Set([...existing, ...uploadedUrls])).slice(0, 5);
+        if (uploadedUrls.length > 0) {
+          imgMap[String(numId)] = uploadedUrls.slice(0, 5);
+        } else {
+          delete imgMap[String(numId)];
+        }
         localStorage.setItem("smc_fleet_images", JSON.stringify(imgMap));
       } catch {}
     }

@@ -590,11 +590,17 @@ export async function uploadVehicleImage(
   const files = Array.isArray(imageInput) ? imageInput : [imageInput];
   const formData = new FormData();
   files.forEach((imageFile, index) => {
+    const ext =
+      imageFile.type === "image/png"
+        ? "png"
+        : imageFile.type === "image/jpeg"
+        ? "jpg"
+        : "webp";
     const fileName =
       imageFile instanceof File && imageFile.name
         ? imageFile.name
-        : `vehicle-image-${index + 1}.webp`;
-    formData.append("image", imageFile, fileName);
+        : `vehicle-image-${index + 1}.${ext}`;
+    formData.append("images", imageFile, fileName);
   });
 
   return apiRequest<VehicleImageResponse>(

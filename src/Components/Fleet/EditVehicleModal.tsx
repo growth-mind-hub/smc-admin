@@ -31,6 +31,7 @@ export default function EditVehicleModal() {
   const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
   const [imagePath, setImagePath] = useState("/assets/2edae.png");
+  const [initialExistingImages, setInitialExistingImages] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
@@ -44,6 +45,11 @@ export default function EditVehicleModal() {
     [selectedFiles]
   );
   const totalImagesCount = existingImages.length + selectedFiles.length;
+  const hasExistingImagesChanged =
+    existingImages.length !== initialExistingImages.length ||
+    existingImages.some((url, idx) => url !== initialExistingImages[idx]);
+  const needsImageSync =
+    selectedFiles.length > 0 || (hasExistingImagesChanged && existingImages.length > 0);
 
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -73,6 +79,7 @@ export default function EditVehicleModal() {
           : editingVehicle.imageUrl
           ? [editingVehicle.imageUrl]
           : [];
+      setInitialExistingImages(initImgs);
       setExistingImages(initImgs);
       setSelectedFiles([]);
       setImagePreviewUrls([]);
@@ -202,6 +209,11 @@ export default function EditVehicleModal() {
     setImageMessage(null);
   };
 
+  const handleRemoveExistingImage = (index: number) => {
+    setExistingImages((prev) => prev.filter((_, i) => i !== index));
+    setImageMessage(null);
+  };
+
   const handleRemoveSelectedImage = (index: number) => {
     setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
     setImagePreviewUrls((prev) => prev.filter((_, i) => i !== index));
@@ -209,18 +221,27 @@ export default function EditVehicleModal() {
   };
 
   const handleUploadImageNow = async () => {
-    if (selectedFiles.length === 0 || !editingVehicle) return;
+    if (!editingVehicle || !needsImageSync) return;
     try {
       setIsUploadingImage(true);
       setImageMessage(null);
-      const res = await uploadVehicleImages(editingVehicle.id, selectedFiles);
+      const keptCount = existingImages.length;
+      const newCount = selectedFiles.length;
+      const res = await uploadVehicleImages(
+        editingVehicle.id,
+        selectedFiles,
+        existingImages
+      );
       setImageMessage({
         type: "success",
-        text: `${selectedFiles.length} photo(s) uploaded successfully!`,
+        text:
+          newCount > 0
+            ? `${keptCount + newCount} photo(s) synced successfully!`
+            : `Updated photos (${keptCount} kept) successfully!`,
       });
-      if (res.images && res.images.length > 0) {
-        setExistingImages((prev) => Array.from(new Set([...prev, ...res.images])).slice(0, MAX_IMAGES));
-      }
+      const updatedUrls = res.images && res.images.length > 0 ? res.images : existingImages;
+      setExistingImages(updatedUrls);
+      setInitialExistingImages(updatedUrls);
       setSelectedFiles([]);
       setImagePreviewUrls([]);
       if (fileInputRef.current) {
@@ -241,6 +262,7 @@ export default function EditVehicleModal() {
       setImageMessage(null);
       await deleteVehicleImage(editingVehicle.id);
       setImageMessage({ type: "success", text: "Photos deleted successfully" });
+      setInitialExistingImages([]);
       setExistingImages([]);
       setSelectedFiles([]);
       setImagePreviewUrls([]);
@@ -299,14 +321,17 @@ export default function EditVehicleModal() {
 
     try {
       setIsSubmitting(true);
-      // Upload selected photos first and surface any failure directly rather than silently ignoring it
-      if (selectedFiles.length > 0) {
-        const imgRes = await uploadVehicleImages(editingVehicle.id, selectedFiles);
-        if (imgRes.images && imgRes.images.length > 0) {
-          setExistingImages((prev) =>
-            Array.from(new Set([...prev, ...imgRes.images])).slice(0, MAX_IMAGES)
-          );
-        }
+      // Upload kept existing + new photos in one request when photos changed
+      if (needsImageSync) {
+        const imgRes = await uploadVehicleImages(
+          editingVehicle.id,
+          selectedFiles,
+          existingImages
+        );
+        const updatedUrls =
+          imgRes.images && imgRes.images.length > 0 ? imgRes.images : existingImages;
+        setExistingImages(updatedUrls);
+        setInitialExistingImages(updatedUrls);
         setSelectedFiles([]);
         setImagePreviewUrls([]);
         if (fileInputRef.current) {
@@ -582,11 +607,17 @@ export default function EditVehicleModal() {
                             alt={`Vehicle Photo ${idx + 1}`}
                             className="w-full h-full object-cover"
                           />
-                          {idx === 0 && (
-                            <span className="absolute top-1 left-1 bg-emerald-500 text-slate-950 font-bold text-[9px] px-1.5 py-0.5 rounded shadow">
-                              Saved
-                            </span>
-                          )}
+                          <span className="absolute top-1 left-1 bg-emerald-500 text-slate-950 font-bold text-[9px] px-1.5 py-0.5 rounded shadow">
+                            Saved
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExistingImage(idx)}
+                            title="Remove saved photo"
+                            className="absolute top-1 right-1 size-5 rounded-full bg-slate-950/80 text-white hover:bg-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X className="size-3" />
+                          </button>
                         </div>
                       ))}
                       {imagePreviewUrls.map((url, idx) => (
@@ -654,14 +685,18 @@ export default function EditVehicleModal() {
                       : `Add Photos (${MAX_IMAGES - totalImagesCount} left)`}
                   </button>
 
-                  {selectedFiles.length > 0 && (
+                  {needsImageSync && (
                     <button
                       type="button"
                       disabled={isUploadingImage}
                       onClick={handleUploadImageNow}
                       className="h-9 px-3 bg-color-background-brand hover:opacity-90 text-color-text-inverse text-xs font-semibold rounded-lg transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      {isUploadingImage ? "Uploading..." : `Upload Now (${selectedFiles.length})`}
+                      {isUploadingImage
+                        ? "Syncing..."
+                        : selectedFiles.length > 0
+                        ? `Upload Now (${selectedFiles.length})`
+                        : "Save Photo Changes"}
                     </button>
                   )}
 
