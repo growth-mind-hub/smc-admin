@@ -24,6 +24,15 @@ import { AdminManualBookingPayload, ApiBackendBooking } from "@/types/api";
 
 const BOOKINGS_PAGE_SIZE = 50;
 
+interface BookingStatusCounts {
+  all: number;
+  pending: number;
+  confirmed: number;
+  in_progress: number;
+  completed: number;
+  cancelled: number;
+}
+
 interface BookingContextType {
   bookings: Booking[];
   isLoading: boolean;
@@ -284,6 +293,9 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [page, setPageState] = useState<number>(1);
   const [totalBookings, setTotalBookings] = useState<number | null>(null);
+  const [summaryCounts, setSummaryCounts] = useState<BookingStatusCounts | null>(
+    null
+  );
   const [totalPages, setTotalPages] = useState<number>(1);
   const [hasNextPage, setHasNextPage] = useState<boolean>(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
@@ -338,14 +350,34 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
           setBookings(mapped);
           setSelectedBookingIds([]);
 
-          // Extract pagination metadata cleanly
+          // Extract pagination & summary metadata cleanly
           const meta =
             res?.pagination ||
             res?.meta ||
             dataObj?.pagination ||
             dataObj?.meta;
 
+          const rawSummary =
+            res?.summary || dataObj?.summary || meta?.summary;
+
+          const summaryTotal =
+            rawSummary?.totalbooking ??
+            rawSummary?.totalBookings ??
+            rawSummary?.total;
+
+          if (rawSummary) {
+            setSummaryCounts({
+              all: Number(summaryTotal ?? 0),
+              pending: Number(rawSummary.pending ?? 0),
+              confirmed: Number(rawSummary.confirmed ?? 0),
+              in_progress: Number(rawSummary.in_progress ?? 0),
+              completed: Number(rawSummary.completed ?? 0),
+              cancelled: Number(rawSummary.cancelled ?? 0),
+            });
+          }
+
           const resolvedTotal =
+            summaryTotal ??
             meta?.total ??
             meta?.totalCount ??
             res?.total ??
@@ -478,13 +510,26 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateBookingStatus = async (id: string, status: BookingStatus) => {
+    const target = bookings.find((b) => b.id === id);
+    const prevStatus = target?.status;
+
     // 1. Optimistic update in state
     setBookings((prev) =>
       prev.map((b) => (b.id === id ? { ...b, status } : b))
     );
+    if (prevStatus && prevStatus !== status) {
+      setSummaryCounts((prev) =>
+        prev
+          ? {
+              ...prev,
+              [prevStatus]: Math.max(0, prev[prevStatus] - 1),
+              [status]: prev[status] + 1,
+            }
+          : null
+      );
+    }
 
     // 2. Persist to backend database
-    const target = bookings.find((b) => b.id === id);
     const identifier = target?.refNumber || id;
     try {
       const backendStatusMap: Record<BookingStatus, string> = {
@@ -512,6 +557,8 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     id: string,
     driver: { name: string; phone: string; vehiclePlate: string }
   ) => {
+    const target = bookings.find((b) => b.id === id);
+
     // 1. Optimistic update in state
     setBookings((prev) =>
       prev.map((b) =>
@@ -525,9 +572,19 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
           : b
       )
     );
+    if (target?.status === "pending") {
+      setSummaryCounts((prev) =>
+        prev
+          ? {
+              ...prev,
+              pending: Math.max(0, prev.pending - 1),
+              confirmed: prev.confirmed + 1,
+            }
+          : null
+      );
+    }
 
     // 2. Persist to backend database
-    const target = bookings.find((b) => b.id === id);
     const identifier = target?.refNumber || id;
     try {
       await updateAdminBooking(identifier, {
@@ -570,6 +627,18 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         }
 
         setBookings((prev) => [newBooking, ...prev]);
+        setSummaryCounts((prev) =>
+          prev
+            ? {
+                ...prev,
+                all: prev.all + 1,
+                [newBooking.status]: prev[newBooking.status] + 1,
+              }
+            : null
+        );
+        if (totalBookings !== null) {
+          setTotalBookings((prev) => (prev !== null ? prev + 1 : null));
+        }
         return { success: true, booking: b };
       }
       return {
@@ -597,6 +666,20 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
 
     setBookings((prev) => prev.filter((b) => b.id !== id));
     setSelectedBookingIds((prev) => prev.filter((sid) => sid !== id));
+    if (target) {
+      setSummaryCounts((prev) =>
+        prev
+          ? {
+              ...prev,
+              all: Math.max(0, prev.all - 1),
+              [target.status]: Math.max(0, prev[target.status] - 1),
+            }
+          : null
+      );
+    }
+    if (totalBookings !== null) {
+      setTotalBookings((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
+    }
     if (activeBookingId === id) {
       setActiveBookingId(null);
     }
@@ -657,9 +740,23 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const updatedTargets = bookings.filter(
+        (b) => ids.includes(b.id) && b.status !== status
+      );
       setBookings((prev) =>
         prev.map((b) => (ids.includes(b.id) ? { ...b, status } : b))
       );
+      if (updatedTargets.length > 0) {
+        setSummaryCounts((prev) => {
+          if (!prev) return null;
+          const next = { ...prev };
+          updatedTargets.forEach((b) => {
+            next[b.status] = Math.max(0, next[b.status] - 1);
+            next[status] = next[status] + 1;
+          });
+          return next;
+        });
+      }
       setSelectedBookingIds([]);
       return { success: true };
     } catch (err: any) {
@@ -699,10 +796,21 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const deletedTargets = bookings.filter((b) => ids.includes(b.id));
       setBookings((prev) => prev.filter((b) => !ids.includes(b.id)));
       setSelectedBookingIds([]);
       if (activeBookingId && ids.includes(activeBookingId)) {
         setActiveBookingId(null);
+      }
+      if (deletedTargets.length > 0) {
+        setSummaryCounts((prev) => {
+          if (!prev) return null;
+          const next = { ...prev, all: Math.max(0, prev.all - ids.length) };
+          deletedTargets.forEach((b) => {
+            next[b.status] = Math.max(0, next[b.status] - 1);
+          });
+          return next;
+        });
       }
       if (totalBookings !== null) {
         setTotalBookings((prev) =>
@@ -721,15 +829,18 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   };
 
   const counts = useMemo(() => {
+    if (summaryCounts) {
+      return summaryCounts;
+    }
     return {
-      all: bookings.length,
+      all: totalBookings ?? bookings.length,
       pending: bookings.filter((b) => b.status === "pending").length,
       confirmed: bookings.filter((b) => b.status === "confirmed").length,
       in_progress: bookings.filter((b) => b.status === "in_progress").length,
       completed: bookings.filter((b) => b.status === "completed").length,
       cancelled: bookings.filter((b) => b.status === "cancelled").length,
     };
-  }, [bookings]);
+  }, [summaryCounts, totalBookings, bookings]);
 
   const filteredBookings = useMemo(() => {
     return bookings.filter((item) => {

@@ -45,6 +45,14 @@ export default function StatusBreakdownCard() {
       barClass: "bg-purple-500",
       width: `${getWidthPercent(counts.in_progress)}%`,
     },
+    {
+      key: "cancelled",
+      label: "Cancelled",
+      count: counts.cancelled,
+      badgeClass: "bg-stone-100 outline-stone-200 text-stone-600",
+      barClass: "bg-stone-400",
+      width: `${getWidthPercent(counts.cancelled)}%`,
+    },
   ];
 
   return (
@@ -93,7 +101,7 @@ export default function StatusBreakdownCard() {
                     style={{ width: item.count > 0 ? item.width : "0%" }}
                   />
                 </div>
-                <div className="w-4 inline-flex flex-col justify-start items-end">
+                <div className="min-w-7 inline-flex flex-col justify-start items-end">
                   <div className="text-right justify-start text-color-text-primary text-xs font-semibold leading-5">
                     {item.count}
                   </div>

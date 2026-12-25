@@ -336,6 +336,17 @@ export interface ApiBackendBooking {
   scheduled_at?: string | null;
 }
 
+export interface BookingsSummary {
+  totalbooking?: number;
+  totalBookings?: number;
+  total?: number;
+  pending?: number;
+  confirmed?: number;
+  in_progress?: number;
+  completed?: number;
+  cancelled?: number;
+}
+
 export interface BookingsPaginationMeta {
   total?: number;
   totalCount?: number;
@@ -346,10 +357,12 @@ export interface BookingsPaginationMeta {
   total_pages?: number;
   hasNextPage?: boolean;
   hasPrevPage?: boolean;
+  summary?: BookingsSummary;
 }
 
 export interface BookingsListResponse {
   bookings?: ApiBackendBooking[];
+  summary?: BookingsSummary;
   data?:
     | ApiBackendBooking[]
     | {
@@ -363,6 +376,7 @@ export interface BookingsListResponse {
         totalPages?: number;
         pagination?: BookingsPaginationMeta;
         meta?: BookingsPaginationMeta;
+        summary?: BookingsSummary;
       };
   total?: number;
   totalCount?: number;
